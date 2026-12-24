@@ -36,6 +36,13 @@ Altri POST disponibili su /lock, /screen/off, /bluetooth/MAC/connect e /bluetoot
 
 Il token concede tutti i comandi. Custodiscilo come una password. Per revocarlo arresta il servizio, elimina ~/.config/innesto/token e riavvia il servizio. Per disattivare l'API usa systemctl --user disable --now innesto.service. Non inoltrare la porta dal router.
 
+## Uso quotidiano senza aprire l'app
+
+- In **Automazioni** aggiungi alla Home il widget con blocco PC, accensione o spegnimento del monitor e accesso diretto al desktop live. Tocca l'intestazione per aggiornare lo stato. Il launcher richiede conferma.
+- Nel pannello rapido Android usa **Blocca PC**, **Schermo PC** e **Audio PC**. I primi due inviano il comando direttamente al PC. Audio avvia o ferma lo switch stereo per le cuffie preferite. Se hai una sola cuffia compatibile viene selezionata automaticamente. Con più cuffie scegli prima Auto nella scheda Audio.
+- In **Audio** abilita l'avvio automatico per riprendere lo switch stereo al riavvio e alla connessione delle cuffie. Ferma sospende l'automazione fino all'avvio manuale o al riavvio del telefono. Disattiva la casella per disabilitarla stabilmente. Android può limitare i servizi in background. L'automazione non accende mai il microfono.
+- Il PC e il telefono devono essere raggiungibili sulla rete configurata. Per usare i comandi diretti basta tenere installata l'app.
+
 ## Audio automatico
 
 Installa pulseaudio-utils e usa PipeWire con pipewire-pulse oppure PulseAudio. Con le cuffie associate a entrambi i dispositivi e collegate al telefono, premi **Auto** sotto Audio automatico. La notifica indica lo stato e permette di fermare il servizio. Il controllo va riattivato dopo un riavvio. I pulsanti Bluetooth manuali lo fermano.

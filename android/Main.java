@@ -76,7 +76,7 @@ public class Main extends Activity {
 
     void transfer(String id, boolean toPhone) {
         if (busy) return;
-        stopService(new Intent(this,Bridge.class));
+        Auto.stop(this);
         busy = true;
         feedback.setText(toPhone ? "Passaggio al telefono…" : "Passaggio al PC…");
         worker.execute(() -> {
@@ -137,9 +137,35 @@ public class Main extends Activity {
         root.setPadding(dp(22),dp(48),dp(22),dp(60));
         scroll.addView(root);
         setContentView(scroll);
-        label("INNESTO    /    PC",14,0xff8ce6cb);
-        label("Controllo remoto",30,Color.WHITE);
+        label("Innesto",30,Color.WHITE);
         state = label("Connessione…",16,0xff8ce6cb);
+        state.setOnClickListener(v -> request(""));
+        LinearLayout shell=root;
+        LinearLayout tabs=new LinearLayout(this);
+        shell.addView(tabs);
+        LinearLayout[] pages=new LinearLayout[3];
+        String[] names={"PC","Audio","Automazioni"};
+        for(int i=0;i<pages.length;i++){
+            int index=i;
+            pages[i]=new LinearLayout(this);
+            pages[i].setOrientation(1);
+            shell.addView(pages[i]);
+            button(tabs,names[i],()->{
+                for(int j=0;j<pages.length;j++){
+                    pages[j].setVisibility(j==index?View.VISIBLE:View.GONE);
+                    tabs.getChildAt(j).setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                        j==index?0xff16755d:0xff183432));
+                }
+                scroll.scrollTo(0,0);
+            });
+            Button tab=(Button)tabs.getChildAt(i);
+            tab.setTextSize(14);
+            tab.setPadding(0,0,0,0);
+            tab.setLayoutParams(new LinearLayout.LayoutParams(0,dp(54),i==2?1.55f:1));
+        }
+        tabs.getChildAt(0).performClick();
+        root=pages[0];
+        label("Sessione",20,Color.WHITE);
         button(root,"Blocca PC",() -> new AlertDialog.Builder(this).setMessage("Bloccare il PC?")
             .setPositiveButton("Blocca",(d,i) -> request("/lock")).setNegativeButton("Annulla",null).show());
         button(root,"Spegni schermo",() -> request("/screen/off"));
@@ -154,6 +180,7 @@ public class Main extends Activity {
         if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)
             requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 1);
         button(root,"Aggiorna",() -> request(""));
+        root=pages[1];
         label("Audio automatico",24,Color.WHITE);
         label("Quando il PC riproduce audio, prova il Bluetooth diretto. Se non riesce, usa il Wi-Fi. Il microfono è facoltativo e riduce la qualità audio.",15,0xffb5c8ca);
         CheckBox mic = new CheckBox(this);
@@ -166,11 +193,50 @@ public class Main extends Activity {
             if (type != BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES &&
                 type != BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET &&
                 type != BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE) continue;
+            CheckBox resume=new CheckBox(this);
+            resume.setText("Avvia Auto al riavvio e alla connessione · "+device.getName());
+            resume.setChecked(prefs.getBoolean("resumeAudio",false) &&
+                device.getAddress().equals(prefs.getString("favorite","")));
+            resume.setOnCheckedChangeListener((box,checked)->{
+                if(checked) {
+                    for(int j=0;j<pages[1].getChildCount();j++){
+                        View other=pages[1].getChildAt(j);
+                        if(other instanceof CheckBox && other!=box && other!=mic)
+                            ((CheckBox)other).setChecked(false);
+                    }
+                    prefs.edit().putString("favorite",device.getAddress()).putBoolean("resumeAudio",true).apply();
+                    startBridge(device,false,false);
+                } else {
+                    prefs.edit().putBoolean("resumeAudio",false).apply();
+                    Auto.stop(this);
+                }
+            });
+            root.addView(resume);
             button(root,"Auto · "+device.getName(),() -> startBridge(device,mic.isChecked(),false));
             button(root,"Relay Wi-Fi · "+device.getName(),() -> startBridge(device,mic.isChecked(),true));
         }
         button(root,"Microfono del telefono → PC",() -> startBridge(null,true,true));
-        button(root,"Ferma audio e microfono",() -> stopService(new Intent(this,Bridge.class)));
+        button(root,"Ferma audio e microfono",() -> Auto.stop(this));
+        root=pages[2];
+        label("Accesso diretto",22,Color.WHITE);
+        label("Usa il widget dalla Home. Per i comandi singoli scegli i riquadri da aggiungere al pannello rapido.",15,0xffb5c8ca);
+        android.appwidget.AppWidgetManager widgets=android.appwidget.AppWidgetManager.getInstance(this);
+        if(widgets.isRequestPinAppWidgetSupported())
+            button(root,"Aggiungi widget alla Home",()->widgets.requestPinAppWidget(
+                new ComponentName(this,Panel.class),null,null));
+        if(Build.VERSION.SDK_INT>=33) {
+            Class<?>[] classes={Panel.Lock.class,Panel.Display.class,Panel.Audio.class};
+            String[] tiles={"Blocca PC","Schermo PC","Audio PC"};
+            int[] icons={android.R.drawable.ic_lock_lock,android.R.drawable.ic_menu_view,android.R.drawable.ic_media_play};
+            for(int j=0;j<classes.length;j++){
+                int n=j;
+                button(root,"+  "+tiles[j],()->getSystemService(StatusBarManager.class).requestAddTileService(
+                    new ComponentName(this,classes[n]),tiles[n],android.graphics.drawable.Icon.createWithResource(this,
+                    icons[n]),getMainExecutor(),result->{}));
+            }
+        }
+        if("it.brusegan.innesto.LIVE".equals(getIntent().getAction()))
+            new Live(this).open();
         label("Prossimità",24,Color.WHITE);
         label("Blocca il PC se il segnale Bluetooth manca per 35 secondi. Anche spegnere il Bluetooth o chiudere il servizio può bloccarlo. Disattiva dalla notifica.",15,0xffb5c8ca);
         button(root,"Attiva blocco di prossimità",() -> {
@@ -191,7 +257,7 @@ public class Main extends Activity {
                 new String[]{"Blocca PC","Spegni schermo","Accendi schermo","Desktop live","Ferma audio"},
                 (dlg,i) -> {
                     if(i==3) new Live(this).open();
-                    else if(i==4) stopService(new Intent(this,Bridge.class));
+                    else if(i==4) Auto.stop(this);
                     else request(new String[]{"/lock","/screen/off","/screen/on"}[i]);
                 }).show();
         }
@@ -203,6 +269,10 @@ public class Main extends Activity {
         }
         if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},3);
+        SharedPreferences p=getPreferences(0);
+        if(d!=null && !p.getBoolean("resumeAudio",false))
+            p.edit().putString("favorite",d.getAddress()).apply();
+        p.edit().putBoolean("paused",false).apply();
         startForegroundService(new Intent(this,Bridge.class).putExtra("mac",d==null?"":d.getAddress())
             .putExtra("voice",voice).putExtra("force",force));
         Toast.makeText(this,"Stato audio nella notifica Innesto",Toast.LENGTH_SHORT).show();

@@ -5,12 +5,14 @@ export PATH="$ANDROID_HOME/build-tools/35.0.0:$ANDROID_HOME/platform-tools:$PATH
 jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
 conf="$HOME/.config/innesto"
 mkdir -p build/{res/xml,res/raw,classes}
-cp network.xml build/res/xml/
+cp network.xml widget.xml build/res/xml/
+mkdir -p build/res/layout build/src
+cp panel.xml build/res/layout/
 cp "$conf/cert.pem" build/res/raw/pc.pem
 cd build
 aapt2 compile --dir res -o resources.zip
-aapt2 link -I "$jar" --manifest ../AndroidManifest.xml -o base.apk resources.zip
-javac -source 8 -target 8 -classpath "$jar" -d classes ../*.java
+aapt2 link -I "$jar" --manifest ../AndroidManifest.xml --java src -o base.apk resources.zip
+javac -source 8 -target 8 -classpath "$jar" -d classes ../*.java src/it/brusegan/innesto/R.java
 d8 --min-api 29 --lib "$jar" classes/it/brusegan/innesto/*.class
 zip -q base.apk classes.dex
 zipalign -f 4 base.apk aligned.apk

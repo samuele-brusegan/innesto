@@ -10,10 +10,31 @@
  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+ <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <application android:allowBackup="false" android:label="Innesto" android:theme="@android:style/Theme.Material.NoActionBar" android:networkSecurityConfig="@xml/network">
   <service android:name=".Bridge" android:exported="false" android:foregroundServiceType="connectedDevice|microphone"/>
   <service android:name=".Beacon" android:exported="false" android:foregroundServiceType="connectedDevice"/>
   <service android:name=".Quick" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:icon="@android:drawable/ic_menu_view" android:label="Innesto" android:exported="true">
+   <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+  </service>
+  <receiver android:name=".Panel" android:label="Innesto · PC" android:exported="false">
+   <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+   <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget"/>
+  </receiver>
+  <receiver android:name=".Auto" android:exported="false">
+   <intent-filter>
+    <action android:name="android.intent.action.BOOT_COMPLETED"/>
+    <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+    <action android:name="android.bluetooth.device.action.ACL_CONNECTED"/>
+   </intent-filter>
+  </receiver>
+  <service android:name=".Panel$Lock" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:icon="@android:drawable/ic_lock_lock" android:label="Blocca PC" android:exported="true">
+   <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+  </service>
+  <service android:name=".Panel$Display" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:icon="@android:drawable/ic_menu_view" android:label="Schermo PC" android:exported="true">
+   <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+  </service>
+  <service android:name=".Panel$Audio" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:icon="@android:drawable/ic_media_play" android:label="Audio PC" android:exported="true">
    <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
   </service>
   <activity android:name=".Main" android:exported="true">

@@ -13,6 +13,7 @@ import javax.net.ssl.*;
 import org.json.JSONObject;
 
 public class Bridge extends Service {
+    static volatile boolean running;
     final ExecutorService worker = Executors.newSingleThreadExecutor();
     volatile int generation;
     volatile Socket socket;
@@ -50,12 +51,14 @@ public class Bridge extends Service {
     }
     public void onDestroy() {
         cancel();
+        running=false;
         worker.shutdownNow();
         super.onDestroy();
     }
     public int onStartCommand(Intent intent,int flags,int id) {
         cancel();
-        if ("stop".equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        if ("stop".equals(intent.getAction())) { Auto.stop(this); stopSelf(); return START_NOT_STICKY; }
+        running=true;
         boolean voice = intent.getBooleanExtra("voice",false);
         boolean force = intent.getBooleanExtra("force",false);
         int job = generation;
@@ -100,6 +103,11 @@ public class Bridge extends Service {
         long quiet = 0;
         while(job == generation) {
             try {
+                if(!direct && !linked(d)) {
+                    status(job,"In attesa delle cuffie");
+                    Thread.sleep(5000);
+                    continue;
+                }
                 boolean active = force || api("/audio/status",false).getBoolean("playing");
                 boolean call = audio.getMode()!=AudioManager.MODE_NORMAL;
                 if(direct) {
