@@ -1,4 +1,8 @@
 import hmac
+import io
+import tempfile
+import threading
+from PIL import Image
 import json
 import os
 import re
@@ -29,6 +33,28 @@ def paired():
     return result
 
 
+capture_lock = threading.Lock()
+
+
+def locked():
+    active, = innesto.call('/org/gnome/ScreenSaver', 'org.gnome.ScreenSaver',
+                           'GetActive', dest='org.gnome.ScreenSaver')
+    return active or subprocess.check_output(
+        ['loginctl', 'show-session', 'auto', '-p', 'LockedHint', '--value'],
+        timeout=2).strip() != b'no'
+
+
+def preview():
+    with tempfile.TemporaryDirectory(dir=os.environ['XDG_RUNTIME_DIR']) as folder:
+        path = Path(folder) / 'screen.png'
+        subprocess.run(['gnome-screenshot', '-f', str(path)], check=True, timeout=8)
+        with Image.open(path) as image:
+            image.thumbnail((1920, 1200))
+            out = io.BytesIO()
+            image.convert('RGB').save(out, 'JPEG', quality=85)
+            return out.getvalue()
+
+
 class API(BaseHTTPRequestHandler):
     def reply(self, data, status=200):
         body = json.dumps(data).encode()
@@ -47,6 +73,24 @@ class API(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.reply({}, 401)
         try:
+            if self.path == '/preview':
+                if not capture_lock.acquire(False):
+                    return self.reply({}, 429)
+                try:
+                    if locked():
+                        return self.reply({}, 423)
+                    frame = preview()
+                    if locked():
+                        return self.reply({}, 423)
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'image/jpeg')
+                    self.send_header('Content-Length', str(len(frame)))
+                    self.send_header('Cache-Control', 'no-store')
+                    self.end_headers()
+                    self.wfile.write(frame)
+                    return
+                finally:
+                    capture_lock.release()
             if self.path == '/bluetooth':
                 return self.reply(paired())
             if self.path in ('/computers', '/devices'):

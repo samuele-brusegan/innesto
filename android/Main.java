@@ -143,6 +143,7 @@ public class Main extends Activity {
             .setPositiveButton("Blocca",(d,i) -> request("/lock")).setNegativeButton("Annulla",null).show());
         button(root,"Spegni schermo",() -> request("/screen/off"));
         button(root,"Accendi schermo",() -> request("/screen/on"));
+        button(root,"Anteprima schermo",this::showPreview);
         label("Bluetooth",24,Color.WHITE);
         feedback = label("Scegli dove usare la periferica.",15,0xffb5c8ca);
         devices = new LinearLayout(this);
@@ -155,12 +156,76 @@ public class Main extends Activity {
     protected void onResume() { super.onResume(); request(""); }
     protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
 
-    JSONObject api(String path, boolean post) throws Exception {
+    Dialog previewDialog;
+    void showPreview() {
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
+        previewDialog = dialog;
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(1);
+        panel.setPadding(dp(14),dp(40),dp(14),dp(44));
+        TextView message = new TextView(this);
+        message.setTextSize(17);
+        panel.addView(message);
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        panel.addView(image,new LinearLayout.LayoutParams(-1,0,1));
+        Runnable refresh = () -> {
+            image.setImageDrawable(null);
+            message.setText("Acquisizione in corso…");
+            panel.getChildAt(2).setEnabled(false);
+            worker.execute(() -> {
+                Bitmap frame = null;
+                String status = "Anteprima non disponibile";
+                try {
+                    HttpURLConnection c = connection("/preview");
+                    try {
+                        int code = c.getResponseCode();
+                        if (code == 423) status = "PC bloccato · Anteprima sospesa";
+                        if (code == 200) {
+                            try (InputStream stream = c.getInputStream()) {
+                                frame = BitmapFactory.decodeStream(stream);
+                            }
+                            if (frame != null) status = "Schermo PC · " +
+                                android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis());
+                        }
+                    } finally { c.disconnect(); }
+                } catch (IOException ignored) {}
+                Bitmap result = frame;
+                String text = status;
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing()) return;
+                    message.setText(text);
+                    image.setImageBitmap(result);
+                    panel.getChildAt(2).setEnabled(true);
+                });
+            });
+        };
+        button(panel,"Aggiorna anteprima",refresh);
+        button(panel,"Chiudi",dialog::dismiss);
+        dialog.setContentView(panel);
+        dialog.setOnDismissListener(d -> {
+            image.setImageDrawable(null);
+            previewDialog = null;
+        });
+        dialog.show();
+        refresh.run();
+    }
+    protected void onPause() {
+        if (previewDialog != null) previewDialog.dismiss();
+        super.onPause();
+    }
+    HttpURLConnection connection(String path) throws IOException {
         HttpURLConnection c = (HttpURLConnection)new URL(url+path).openConnection();
         c.setInstanceFollowRedirects(false);
         c.setRequestProperty("Authorization","Bearer "+token);
         c.setConnectTimeout(5000);
         c.setReadTimeout(20000);
+        c.setUseCaches(false);
+        return c;
+    }
+    JSONObject api(String path, boolean post) throws Exception {
+        HttpURLConnection c = connection(path);
         c.setRequestMethod(post?"POST":"GET");
         try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
             return new JSONObject(r.readLine());

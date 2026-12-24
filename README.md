@@ -36,6 +36,10 @@ Altri POST disponibili su /lock, /screen/off, /bluetooth/MAC/connect e /bluetoot
 
 Il token concede tutti i comandi. Custodiscilo come una password. Per revocarlo arresta il servizio, elimina ~/.config/innesto/token e riavvia il servizio. Per disattivare l'API usa systemctl --user disable --now innesto.service. Non inoltrare la porta dal router.
 
+## Anteprima schermo
+
+Installa gnome-screenshot e python3-pil sul PC. Sul telefono scegli **Anteprima schermo** e usa **Aggiorna anteprima** per acquisire un nuovo fotogramma. GET /preview restituisce un JPEG di tutti i monitor fino a 1920 × 1200. Chi possiede il token può vedere il desktop sbloccato. Il servizio verifica il blocco prima e dopo la cattura e risponde con HTTP 423 a sessione bloccata. Un'immagine già caricata resta visibile fino all'aggiornamento o alla chiusura. Passando a un'altra app l'anteprima si chiude.
+
 ## Android
 
 Con SDK 37.0, build-tools 35.0.0, JDK, zip e ANDROID_HOME configurati, esegui `bash android/build.sh SERIAL_ADB` con un dispositivo autorizzato. Il certificato pubblico del PC viene incluso nell'APK. Al primo avvio ADB configura indirizzo e token. Dopo una rotazione cancella i dati dell'app e ripeti l'installazione. Se cambia IP rigenera il certificato con il nuovo indirizzo prima di ricompilare. Il certificato dura 730 giorni.
