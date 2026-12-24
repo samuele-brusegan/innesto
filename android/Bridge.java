@@ -47,7 +47,9 @@ public class Bridge extends Service {
     void cancel() {
         generation++;
         Socket s = socket;
-        if (s != null) try { s.close(); } catch(IOException ignored) {}
+        if (s != null) new Thread(() -> {
+            try { s.close(); } catch(IOException ignored) {}
+        },"innesto-close").start();
     }
     public void onDestroy() {
         cancel();

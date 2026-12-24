@@ -83,7 +83,11 @@ public class Panel extends AppWidgetProvider {
             if(isLocked()) {unlockAndRun(this::execute);return;}
             execute();
         }
+        static final java.util.Map<String,Long> last=new java.util.HashMap<>();
         void execute() {
+            long now=SystemClock.elapsedRealtime();
+            if(now-last.getOrDefault(action(),-1000L)<800)return;
+            last.put(action(),now);
             Context c=getApplicationContext();
             queue.execute(()->{
                 String text=command(c,action());
