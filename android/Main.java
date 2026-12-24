@@ -4,7 +4,8 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.os.*;
-import android.provider.Settings;
+import android.bluetooth.*;
+import android.companion.CompanionDeviceManager;
 import android.view.*;
 import android.widget.*;
 import java.net.*;
@@ -38,7 +39,86 @@ public class Main extends Activity {
         b.setOnClickListener(v -> fn.run());
         parent.addView(b, -1, dp(60));
     }
-    void bluetooth() { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); }
+    TextView feedback;
+    boolean busy;
+
+    BluetoothDevice authorized(String id) {
+        if (Build.VERSION.SDK_INT < 37 || checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)
+            return null;
+        BluetoothAdapter adapter = getSystemService(BluetoothManager.class).getAdapter();
+        if (adapter == null || !adapter.isEnabled() || !BluetoothAdapter.checkBluetoothAddress(id))
+            return null;
+        BluetoothDevice device = adapter.getRemoteDevice(id);
+        if (device.getBondState() != BluetoothDevice.BOND_BONDED) return null;
+        for (String mac : getSystemService(CompanionDeviceManager.class).getAssociations())
+            if (id.equalsIgnoreCase(mac)) return device;
+        return null;
+    }
+
+    boolean connected(BluetoothDevice d) {
+        return d.isConnected(BluetoothDevice.TRANSPORT_BREDR)
+            || d.isConnected(BluetoothDevice.TRANSPORT_LE);
+    }
+
+    void phone(BluetoothDevice d, boolean target) throws Exception {
+        if (connected(d) == target) return;
+        int code = target ? d.connect() : d.disconnect();
+        if (code != BluetoothStatusCodes.SUCCESS) throw new IOException("Bluetooth " + code);
+        for (int i=0; i<48; i++) {
+            Thread.sleep(250);
+            if (connected(d) == target) {
+                Thread.sleep(500);
+                if (connected(d) == target) return;
+            }
+        }
+        throw new IOException("Timeout Bluetooth");
+    }
+
+    void transfer(String id, boolean toPhone) {
+        if (busy) return;
+        busy = true;
+        feedback.setText(toPhone ? "Passaggio al telefono…" : "Passaggio al PC…");
+        worker.execute(() -> {
+            String base = "/bluetooth/" + id;
+            String result;
+            try {
+                BluetoothDevice d = authorized(id);
+                if (d == null) throw new IOException();
+                boolean pc = api("/bluetooth",false).getJSONObject(id).getBoolean("connected");
+                boolean mobile = connected(d);
+                try {
+                    if (toPhone) {
+                        if (pc) api(base+"/disconnect",true);
+                        phone(d,true);
+                    } else {
+                        phone(d,false);
+                        if (!pc) api(base+"/connect",true);
+                    }
+                    if (connected(d) != toPhone ||
+                        api("/bluetooth",false).getJSONObject(id).getBoolean("connected") == toPhone)
+                        throw new IOException();
+                    result = "Collegato al " + (toPhone ? "telefono" : "PC");
+                } catch (Exception failure) {
+                    result = "Passaggio fallito. Controlla che la periferica sia accesa e vicina.";
+                    try {
+                        if (toPhone && pc && !connected(d)) api(base+"/connect",true);
+                        if (!toPhone && mobile && !connected(d)) phone(d,true);
+                    } catch (Exception restore) {
+                        result = "Passaggio e ripristino falliti. Riprova.";
+                    }
+                }
+            } catch (Exception failure) {
+                result = "Controlla Bluetooth, autorizzazioni e rete del PC.";
+            }
+            String message = result;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                busy = false;
+                feedback.setText(message);
+                request("");
+            });
+        });
+    }
 
     public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
@@ -64,11 +144,12 @@ public class Main extends Activity {
         button(root,"Spegni schermo",() -> request("/screen/off"));
         button(root,"Accendi schermo",() -> request("/screen/on"));
         label("Bluetooth",24,Color.WHITE);
-        label("Per passare al PC, scollega prima la periferica dal telefono. Per tornare al telefono, selezionala nelle impostazioni dopo il rilascio.",15,0xffb5c8ca);
+        feedback = label("Scegli dove usare la periferica.",15,0xffb5c8ca);
         devices = new LinearLayout(this);
         devices.setOrientation(1);
         root.addView(devices);
-        button(root,"Bluetooth del telefono",this::bluetooth);
+        if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)
+            requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 1);
         button(root,"Aggiorna",() -> request(""));
     }
     protected void onResume() { super.onResume(); request(""); }
@@ -101,10 +182,27 @@ public class Main extends Activity {
                         String id = keys.next();
                         JSONObject item = bt.optJSONObject(id);
                         boolean active = item.optBoolean("connected");
-                        button(devices,item.optString("name")+(active?"  ·  Rilascia sul PC":"  ·  Collega al PC"),
-                            () -> request("/bluetooth/"+id+(active?"/disconnect":"/connect")));
+                        TextView title = new TextView(this);
+                        title.setTextSize(17);
+                        title.setPadding(0,dp(12),0,dp(4));
+                        devices.addView(title);
+                        BluetoothDevice d = null;
+                        boolean mobile = false;
+                        try {
+                            d = authorized(id);
+                            mobile = d != null && connected(d);
+                        } catch (RuntimeException unavailable) { d = null; }
+                        title.setText(item.optString("name")+"  ·  "+(d == null ? "Non autorizzato o Bluetooth spento" :
+                            active ? (mobile ? "PC e telefono" : "PC") : mobile ? "Telefono" : "Scollegato"));
+                        if (d == null) continue;
+                        LinearLayout row = new LinearLayout(this);
+                        devices.addView(row);
+                        button(row,"Usa sul PC",() -> transfer(id,false));
+                        button(row,"Usa sul telefono",() -> transfer(id,true));
+                        for (int i=0;i<2;i++) row.getChildAt(i).setLayoutParams(
+                            new LinearLayout.LayoutParams(0,dp(56),1));
                     }
-                    if(path.endsWith("/disconnect") && hasWindowFocus()) bluetooth();
+
                 });
             } catch(Exception e) {
                 runOnUiThread(() -> state.setText("Richiesta fallita · "+e.getClass().getSimpleName()));

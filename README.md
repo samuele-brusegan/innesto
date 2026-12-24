@@ -38,8 +38,14 @@ Il token concede tutti i comandi. Custodiscilo come una password. Per revocarlo 
 
 ## Android
 
-Con SDK 35, build-tools 35.0.0, JDK, zip e ANDROID_HOME configurati, esegui `bash android/build.sh SERIAL_ADB` con un dispositivo autorizzato. Il certificato pubblico del PC viene incluso nell'APK. Al primo avvio ADB configura indirizzo e token. Dopo una rotazione cancella i dati dell'app e ripeti l'installazione. Se cambia IP rigenera il certificato con il nuovo indirizzo prima di ricompilare. Il certificato dura 730 giorni.
+Con SDK 37.0, build-tools 35.0.0, JDK, zip e ANDROID_HOME configurati, esegui `bash android/build.sh SERIAL_ADB` con un dispositivo autorizzato. Il certificato pubblico del PC viene incluso nell'APK. Al primo avvio ADB configura indirizzo e token. Dopo una rotazione cancella i dati dell'app e ripeti l'installazione. Se cambia IP rigenera il certificato con il nuovo indirizzo prima di ricompilare. Il certificato dura 730 giorni.
 
-Per trasferire una periferica già associata a entrambi, scollegala sul telefono e premi Collega al PC. In senso inverso premi Rilascia sul PC e selezionala nelle impostazioni Android. Non vengono copiati chiavi di associazione o flussi audio.
+Il passaggio automatico richiede Android API 37 o superiore, Bluetooth attivo e una periferica già abbinata a entrambi i dispositivi. Autorizza una volta ogni periferica per Innesto tramite Companion Device Manager. Sul Poco F7 in debug wireless, sostituisci MAC con l'indirizzo restituito da GET /bluetooth e SERIAL con il dispositivo ADB.
+
+```sh
+adb -s SERIAL shell cmd companiondevice associate 0 it.brusegan.innesto MAC
+```
+
+Aggiorna il pannello e premi Usa sul PC o Usa sul telefono. Innesto rilascia la periferica sulla sorgente, la collega alla destinazione e controlla lo stato dei due dispositivi. In caso di errore tenta il ripristino. La verifica Android riguarda il collegamento Bluetooth, non la riproduzione audio. Dopo la configurazione ADB non serve più.
 
 Test locali con `python3 -m unittest`.

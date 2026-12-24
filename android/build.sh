@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 export PATH="$ANDROID_HOME/build-tools/35.0.0:$ANDROID_HOME/platform-tools:$PATH"
-jar="$ANDROID_HOME/platforms/android-35/android.jar"
+jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
 conf="$HOME/.config/innesto"
 mkdir -p build/{res/xml,res/raw,classes}
 cp network.xml build/res/xml/
@@ -23,5 +23,6 @@ apksigner sign --ks "$conf/android.jks" --ks-pass file:"$conf/pass" --out Innest
 if [ "$#" = 1 ]; then
  source "$conf/network"
  adb -s "$1" install -r Innesto.apk
+ adb -s "$1" shell pm grant it.brusegan.innesto android.permission.BLUETOOTH_CONNECT
  printf 'am start -n it.brusegan.innesto/.Main --es host %s --es token %s\n' "$INNESTO_IP" "$(< "$conf/token")" | adb -s "$1" shell -T
 fi
