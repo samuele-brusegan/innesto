@@ -13,6 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import innesto
 import soundbridge
+import desktop
+import proximity
+from gi.repository import GLib
 
 CONFIG = Path.home() / '.config/innesto'
 
@@ -74,6 +77,16 @@ class API(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.reply({}, 401)
         try:
+            if self.path == '/proximity':
+                watch = proximity.watch
+                return self.reply({'state':watch.state if watch else 'off'})
+            if self.path == '/live':
+                if not capture_lock.acquire(False):
+                    return self.reply({},429)
+                try:
+                    return desktop.live(self,locked)
+                finally:
+                    capture_lock.release()
             if self.path == '/audio/status':
                 return self.reply(dict(playing=soundbridge.playing(),
                                        relay=soundbridge.exclusive.locked()))
@@ -116,6 +129,22 @@ class API(BaseHTTPRequestHandler):
         actions = {'/lock': 'lock', '/screen/on': 'on', '/screen/off': 'off'}
         bt = re.fullmatch('/bluetooth/([A-F0-9:]{17})/(connect|disconnect)', self.path)
         try:
+            if self.path == '/proximity':
+                import uuid
+                value = self.headers.get('X-Beacon')
+                proximity.set_watch(str(uuid.UUID(value)) if value else None)
+                return self.reply({'ok':True})
+            if self.path == '/input':
+                size = int(self.headers.get('Content-Length','0'))
+                if not 0 < size <= 2048:
+                    return self.reply({},400)
+                event = json.loads(self.rfile.read(size))
+                ok = desktop.control(self.headers.get('X-Session'),event,locked)
+                return self.reply({'ok':ok},200 if ok else 423)
+            if self.path == '/audio/mic':
+                return soundbridge.mic_only(self)
+            if self.path == '/audio/adaptive':
+                return soundbridge.stream(self,False,True)
             if self.path in ('/audio/stereo', '/audio/voice'):
                 return soundbridge.stream(self, self.path.endswith('/voice'))
             direct = re.fullmatch('/audio/direct/([A-F0-9:]{17})', self.path)
@@ -160,4 +189,5 @@ if __name__ == '__main__':
     server.token = Path('token').read_bytes().strip()
     if len(server.token) < 32:
         raise ValueError('Token non valido')
+    threading.Thread(target=GLib.MainLoop().run,daemon=True).start()
     server.serve_forever()

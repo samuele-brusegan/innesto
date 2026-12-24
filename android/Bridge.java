@@ -61,8 +61,12 @@ public class Bridge extends Service {
         int job = generation;
         startForeground(17,notice("In attesa del PC"),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE |
             (voice ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0));
-        BluetoothDevice d = getSystemService(BluetoothManager.class).getAdapter()
-            .getRemoteDevice(intent.getStringExtra("mac"));
+        String mac=intent.getStringExtra("mac");
+        if(mac.isEmpty()) {
+            worker.execute(()->phoneMic(job,id));
+            return START_NOT_STICKY;
+        }
+        BluetoothDevice d = getSystemService(BluetoothManager.class).getAdapter().getRemoteDevice(mac);
         worker.execute(() -> monitor(job,d,voice,force));
         return START_NOT_STICKY;
     }
@@ -92,10 +96,32 @@ public class Bridge extends Service {
         throw new IOException("Timeout cuffie");
     }
     void monitor(int job,BluetoothDevice d,boolean voice,boolean force) {
-        boolean fallback = force;
+        boolean fallback = force, direct = false;
+        long quiet = 0;
         while(job == generation) {
             try {
                 boolean active = force || api("/audio/status",false).getBoolean("playing");
+                boolean call = audio.getMode()!=AudioManager.MODE_NORMAL;
+                if(direct) {
+                    if(active) quiet=0;
+                    else if(quiet==0) quiet=SystemClock.elapsedRealtime();
+                    if(call || (quiet!=0 && SystemClock.elapsedRealtime()-quiet>=12000)) {
+                        status(job,call?"Chiamata · restituisco le cuffie":"Ritorno al telefono");
+                        if(api("/bluetooth",false).getJSONObject(d.getAddress()).getBoolean("connected"))
+                            api("/bluetooth/"+d.getAddress()+"/disconnect",true);
+                        if(generation!=job) return;
+                        change(job,d,true);
+                        direct=false;
+                        quiet=0;
+                    } else if(!api("/bluetooth",false).getJSONObject(d.getAddress()).getBoolean("connected")) {
+                        direct=false;
+                        fallback=true;
+                        change(job,d,true);
+                    } else {
+                        Thread.sleep(1500);
+                        continue;
+                    }
+                }
                 if (!active) fallback = false;
                 if (!active || !linked(d) || audio.getMode()!=AudioManager.MODE_NORMAL) {
                     status(job,!active ? "In attesa di audio dal PC" :
@@ -113,7 +139,8 @@ public class Bridge extends Service {
                     } catch(Exception ignored) {}
                     if (ok) {
                         status(job,"Bluetooth diretto sul PC");
-                        Thread.sleep(5000);
+                        direct=true;
+                        quiet=0;
                         continue;
                     }
                     fallback = true;
@@ -127,8 +154,67 @@ public class Bridge extends Service {
             } catch(InterruptedException stopped) { return; }
             catch(Exception e) {
                 status(job,"Riprovo · "+e.getClass().getSimpleName()+" · "+e.getMessage());
-                SystemClock.sleep(4000);
+                SystemClock.sleep(audio.getMode()==AudioManager.MODE_NORMAL?3000:600);
             }
+        }
+    }
+
+    void phoneMic(int job,int serviceId) {
+        AudioRecord record=null;
+        try(SSLSocket s=(SSLSocket)SSLSocketFactory.getDefault().createSocket()) {
+            socket=s;
+            if(generation!=job || audio.getMode()!=AudioManager.MODE_NORMAL) return;
+            AudioDeviceInfo builtIn=null;
+            for(AudioDeviceInfo item:audio.getDevices(AudioManager.GET_DEVICES_INPUTS))
+                if(item.getType()==AudioDeviceInfo.TYPE_BUILTIN_MIC) {builtIn=item;break;}
+            if(builtIn==null) throw new IOException("Microfono assente");
+            int mask=AudioFormat.CHANNEL_IN_MONO, pcm=AudioFormat.ENCODING_PCM_16BIT;
+            record=new AudioRecord(MediaRecorder.AudioSource.MIC,16000,mask,pcm,
+                Math.max(6400,AudioRecord.getMinBufferSize(16000,mask,pcm)*2));
+            if(!record.setPreferredDevice(builtIn)) throw new IOException("Ingresso non disponibile");
+            s.connect(new InetSocketAddress(host,8743),4000);
+            SSLParameters params=s.getSSLParameters();
+            params.setEndpointIdentificationAlgorithm("HTTPS");
+            s.setSSLParameters(params);
+            s.setSoTimeout(5000);
+            s.startHandshake();
+            OutputStream out=s.getOutputStream();
+            DataInputStream in=new DataInputStream(s.getInputStream());
+            out.write(("POST /audio/mic HTTP/1.0\r\nHost: "+host+
+                "\r\nAuthorization: Bearer "+token+"\r\n\r\n").getBytes("US-ASCII"));
+            if(!in.readLine().contains(" 200 ")) throw new IOException("PC occupato");
+            while(!in.readLine().isEmpty()) {}
+            status(job,"Microfono del telefono attivo · InnestoMic");
+            record.startRecording();
+            byte[] data=new byte[640];
+            while(generation==job && audio.getMode()==AudioManager.MODE_NORMAL) {
+                if(record.read(data,0,data.length)!=data.length) break;
+                AudioDeviceInfo input=record.getRoutedDevice();
+                if(input==null || input.getType()!=AudioDeviceInfo.TYPE_BUILTIN_MIC) break;
+                out.write(data);
+            }
+        } catch(Exception e) {
+            status(job,"Microfono non disponibile");
+            SystemClock.sleep(1500);
+        } finally {
+            if(record!=null)record.release();
+            socket=null;
+            stopSelf(serviceId);
+        }
+    }
+
+    static void decode(DataInputStream input,byte[] frame) throws IOException {
+        boolean reduced=input.readUnsignedByte()!=0;
+        int size=input.readUnsignedShort();
+        if(size>4096) throw new IOException("Frame non valido");
+        byte[] zip=new byte[size];
+        input.readFully(zip);
+        int expected=reduced?1920:3840;
+        try(DataInputStream raw=new DataInputStream(new java.util.zip.InflaterInputStream(
+                new ByteArrayInputStream(zip)))) { raw.readFully(frame,0,expected); }
+        if(reduced) for(int i=1916;i>=0;i-=4) {
+            System.arraycopy(frame,i,frame,2*i,4);
+            System.arraycopy(frame,2*i,frame,2*i+4,4);
         }
     }
 
@@ -165,8 +251,10 @@ public class Bridge extends Service {
             track = new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(voice?AudioAttributes.USAGE_VOICE_COMMUNICATION:AudioAttributes.USAGE_MEDIA).build())
                 .setAudioFormat(new AudioFormat.Builder().setEncoding(pcm).setSampleRate(rate).setChannelMask(mask).build())
-                .setBufferSizeInBytes(Math.max(rate/5,AudioTrack.getMinBufferSize(rate,mask,pcm)*2)).build();
+                .setBufferSizeInBytes(Math.max(rate/2,AudioTrack.getMinBufferSize(rate,mask,pcm)*2)).build();
             if (!track.setPreferredDevice(dest)) throw new IOException("Uscita cuffie non disponibile");
+            int bufferMs=60, under=0, stable=0;
+            track.setBufferSizeInFrames(rate*bufferMs/1000);
             track.play();
             s.connect(new InetSocketAddress(host,8743),4000);
             SSLParameters params = s.getSSLParameters();
@@ -176,7 +264,7 @@ public class Bridge extends Service {
             s.startHandshake();
             OutputStream out = s.getOutputStream();
             DataInputStream input = new DataInputStream(new BufferedInputStream(s.getInputStream()));
-            out.write(("POST /audio/"+(voice?"voice":"stereo")+" HTTP/1.0\r\nHost: "+host+
+            out.write(("POST /audio/"+(voice?"voice":"adaptive")+" HTTP/1.0\r\nHost: "+host+
                 "\r\nAuthorization: Bearer "+token+"\r\n\r\n").getBytes("US-ASCII"));
             if(!input.readLine().contains(" 200 ")) throw new IOException("Relay occupato");
             while(!input.readLine().isEmpty()) {}
@@ -184,7 +272,15 @@ public class Bridge extends Service {
             int idle = 0;
             status(job,voice?"Relay Wi-Fi · microfono cuffie attivo":"Relay Wi-Fi · stereo");
             for(int n=0;generation==job;n++) {
-                input.readFully(frame);
+                if(voice) input.readFully(frame);
+                else decode(input,frame);
+                if(n%50==49) {
+                    int now=track.getUnderrunCount();
+                    if(now>under) {bufferMs=Math.min(120,bufferMs+20);stable=0;}
+                    else if(++stable>=10) {bufferMs=Math.max(40,bufferMs-10);stable=0;}
+                    track.setBufferSizeInFrames(rate*bufferMs/1000);
+                    under=now;
+                }
                 AudioDeviceInfo routed = track.getRoutedDevice();
                 if (!linked(d) || (routed!=null && routed.getId()!=dest.getId()) ||
                     audio.getMode()!=(voice?AudioManager.MODE_IN_COMMUNICATION:AudioManager.MODE_NORMAL))

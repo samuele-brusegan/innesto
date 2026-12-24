@@ -46,6 +46,22 @@ Installa pulseaudio-utils e usa PipeWire con pipewire-pulse oppure PulseAudio. C
 - Per la voce seleziona **Microfono cuffie nel relay**, concedi il permesso Android e premi di nuovo Auto o Relay Wi-Fi. Seleziona **InnestoMic** come ingresso nell'app del PC. Il profilo voce usa PCM mono 16 kHz in entrambe le direzioni, quello stereo 48 kHz solo in ascolto. Il microfono può trasmettere per tutta la sessione voce anche senza app in ascolto. Ferma il servizio dalla notifica a fine utilizzo.
 - Il relay trasferisce l'audio dell'uscita predefinita, anche con desktop bloccato. Usa solo su rete fidata. Chi possiede il token HTTPS può richiedere il flusso audio del PC. Il servizio non salva registrazioni.
 
+## Desktop live e comandi rapidi
+
+Su GNOME Wayland il pulsante Desktop live apre il monitor principale a 1280 × 720, fino a 8 fps. Servono Mutter, python3-gi, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base e gstreamer1.0-plugins-good. Trascina sul video per muovere il puntatore. Usa i tasti per clic, invio e cancellazione o invia fino a 120 caratteri alla finestra attiva. Chiudendo la vista o bloccando GNOME termina la sessione. Il token del PC permette di aprire la sessione e controllare il desktop sbloccato. Non condividerlo.
+
+Dal fondo della schermata Android scegli **Aggiungi ai comandi rapidi** e conferma nel sistema. Il riquadro apre i comandi di blocco, schermo, desktop e arresto audio.
+
+## Ritorno, chiamate e microfono del telefono
+
+In Auto, dopo 12 secondi senza flussi attivi le cuffie passate al PC tornano al telefono. Se Android segnala una chiamata, Innesto dà precedenza al telefono. Al termine riprende il controllo dei flussi. Il PC può continuare a riprodurre sulle casse. Il relay stereo comprime i blocchi con zlib e passa da 48 a 24 kHz sopra 75 ms di latenza TCP, tornando a 48 kHz sotto 35 ms. Il buffer richiesto ad Android varia tra 40 e 120 ms.
+
+**Microfono del telefono → PC** usa il microfono integrato del telefono anche senza cuffie. Autorizza Android e ripremi il pulsante. Seleziona InnestoMic sul PC. Il flusso termina con Ferma o quando inizia una chiamata. Le modalità audio sono alternative.
+
+## Blocco di prossimità
+
+Attivalo dal telefono con Bluetooth e notifiche autorizzati. Se richiesto, ripremi dopo i permessi. Il PC cerca un identificativo BLE casuale e si arma solo dopo averlo rilevato con segnale almeno pari a -82 dBm. Senza segnale sufficiente per 35 secondi blocca la sessione una volta. Se non trova il telefono entro 45 secondi si disattiva. Per annullare usa Disattiva nella notifica mentre il PC è raggiungibile. Anche interferenze, risparmio energetico e arresto dell'app possono causare un blocco. La distanza è indicativa e non viene mai usata per sbloccare il PC.
+
 ## Anteprima schermo
 
 Installa gnome-screenshot e python3-pil sul PC. Sul telefono scegli **Anteprima schermo** e usa **Aggiorna anteprima** per acquisire un nuovo fotogramma. GET /preview restituisce un JPEG di tutti i monitor fino a 1920 × 1200. Chi possiede il token può vedere il desktop sbloccato. Il servizio verifica il blocco prima e dopo la cattura e risponde con HTTP 423 a sessione bloccata. Un'immagine già caricata resta visibile fino all'aggiornamento o alla chiusura. Passando a un'altra app l'anteprima si chiude.

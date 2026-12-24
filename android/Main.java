@@ -145,6 +145,7 @@ public class Main extends Activity {
         button(root,"Spegni schermo",() -> request("/screen/off"));
         button(root,"Accendi schermo",() -> request("/screen/on"));
         button(root,"Anteprima schermo",this::showPreview);
+        button(root,"Desktop live · Mouse e tastiera",() -> new Live(this).open());
         label("Bluetooth",24,Color.WHITE);
         feedback = label("Scegli dove usare la periferica.",15,0xffb5c8ca);
         devices = new LinearLayout(this);
@@ -168,7 +169,32 @@ public class Main extends Activity {
             button(root,"Auto · "+device.getName(),() -> startBridge(device,mic.isChecked(),false));
             button(root,"Relay Wi-Fi · "+device.getName(),() -> startBridge(device,mic.isChecked(),true));
         }
-        button(root,"Ferma audio automatico",() -> stopService(new Intent(this,Bridge.class)));
+        button(root,"Microfono del telefono → PC",() -> startBridge(null,true,true));
+        button(root,"Ferma audio e microfono",() -> stopService(new Intent(this,Bridge.class)));
+        label("Prossimità",24,Color.WHITE);
+        label("Blocca il PC se il segnale Bluetooth manca per 35 secondi. Anche spegnere il Bluetooth o chiudere il servizio può bloccarlo. Disattiva dalla notifica.",15,0xffb5c8ca);
+        button(root,"Attiva blocco di prossimità",() -> {
+            if (checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE")!=0 ||
+                checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0) {
+                requestPermissions(new String[]{"android.permission.BLUETOOTH_ADVERTISE",
+                    "android.permission.POST_NOTIFICATIONS"},4);
+                return;
+            }
+            startForegroundService(new Intent(this,Beacon.class));
+        });
+        if(Build.VERSION.SDK_INT>=33) button(root,"Aggiungi ai comandi rapidi",() ->
+            getSystemService(StatusBarManager.class).requestAddTileService(
+                new ComponentName(this,Quick.class),"Innesto",android.graphics.drawable.Icon.createWithResource(this,
+                    android.R.drawable.ic_menu_view),getMainExecutor(),result -> {}));
+        if("it.brusegan.innesto.QUICK".equals(getIntent().getAction())) {
+            new AlertDialog.Builder(this).setTitle("Innesto").setItems(
+                new String[]{"Blocca PC","Spegni schermo","Accendi schermo","Desktop live","Ferma audio"},
+                (dlg,i) -> {
+                    if(i==3) new Live(this).open();
+                    else if(i==4) stopService(new Intent(this,Bridge.class));
+                    else request(new String[]{"/lock","/screen/off","/screen/on"}[i]);
+                }).show();
+        }
     }
     void startBridge(BluetoothDevice d, boolean voice, boolean force) {
         if (voice && checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
@@ -177,7 +203,7 @@ public class Main extends Activity {
         }
         if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},3);
-        startForegroundService(new Intent(this,Bridge.class).putExtra("mac",d.getAddress())
+        startForegroundService(new Intent(this,Bridge.class).putExtra("mac",d==null?"":d.getAddress())
             .putExtra("voice",voice).putExtra("force",force));
         Toast.makeText(this,"Stato audio nella notifica Innesto",Toast.LENGTH_SHORT).show();
     }
