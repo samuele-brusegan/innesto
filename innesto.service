@@ -1,0 +1,14 @@
+[Unit]
+Description=Innesto HTTPS
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+EnvironmentFile=%h/.config/innesto/network
+ExecStart=/usr/bin/python3 %h/agent/innesto/server.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target
