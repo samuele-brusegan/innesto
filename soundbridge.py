@@ -1,0 +1,123 @@
+"""PulseAudio/PipeWire routing for the authenticated Innesto service."""
+import contextlib
+import json
+import subprocess
+import threading
+import time
+
+exclusive = threading.Lock()
+
+
+def pulse(*args):
+    return subprocess.check_output(['pactl', *args], timeout=3, text=True).strip()
+
+
+def items(kind):
+    return json.loads(pulse('-f', 'json', 'list', kind))
+
+
+def playing():
+    return any(not i['corked'] and not i['mute'] and
+               i['properties'].get('application.name') != 'InnestoMic'
+               for i in items('sink-inputs'))
+
+
+def route(name, old):
+    ids = {i['name']: i['index'] for i in items('sinks')}
+    if name not in ids:
+        raise RuntimeError('Output unavailable')
+    pulse('set-default-sink', name)
+    for stream in items('sink-inputs'):
+        if stream['sink'] == ids.get(old):
+            with contextlib.suppress(subprocess.CalledProcessError):
+                pulse('move-sink-input', str(stream['index']), name)
+
+
+def direct(mac):
+    prefix = 'bluez_output.' + mac.replace(':', '_')
+    for _ in range(20):
+        for sink in items('sinks'):
+            if sink['name'].upper().startswith(prefix.upper()):
+                route(sink['name'], pulse('get-default-sink'))
+                return True
+        time.sleep(.25)
+    return False
+
+
+@contextlib.contextmanager
+def module(*args):
+    mid = pulse('load-module', *args)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(subprocess.SubprocessError):
+            pulse('unload-module', mid)
+
+
+@contextlib.contextmanager
+def process(*args):
+    p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+    try:
+        yield p
+    finally:
+        p.terminate()
+        p.wait(timeout=3)
+        p.stdin.close()
+        p.stdout.close()
+
+
+def stream(handler, voice):
+    if not exclusive.acquire(False):
+        return handler.reply({}, 409)
+    try:
+        with contextlib.ExitStack() as stack:
+            old = pulse('get-default-sink')
+            rate = 16000 if voice else 48000
+            channels = 1 if voice else 2
+            fmt = ['--raw', '--format=s16le', '--rate='+str(rate),
+                   '--channels='+str(channels), '--latency-msec=40']
+            stack.enter_context(module('module-null-sink', 'sink_name=innesto_phone',
+                                       'sink_properties=device.description=Innesto', 'rate='+str(rate),
+                                       'channels='+str(channels)))
+            if voice:
+                stack.enter_context(module('module-null-sink', 'sink_name=innesto_return',
+                                           'rate=16000', 'channels=1'))
+                stack.enter_context(module('module-remap-source', 'master=innesto_return.monitor',
+                                           'source_name=innesto_mic', 'channels=1',
+                                           'source_properties=device.description=InnestoMic'))
+                mic = stack.enter_context(process('pacat', '-p', '-d', 'innesto_return',
+                                                   '--client-name=InnestoMic', *fmt))
+            capture = stack.enter_context(process('parec', '-d', 'innesto_phone.monitor', *fmt))
+            handler.close_connection = True
+            handler.send_response(200)
+            handler.send_header('Content-Type', 'application/octet-stream')
+            handler.send_header('Cache-Control', 'no-store')
+            handler.send_header('Connection', 'close')
+            handler.end_headers()
+            try:
+                route('innesto_phone', old)
+                # One 20 ms PCM block each way. A lost peer cannot retain the route.
+                handler.connection.settimeout(3)
+                frame = rate * channels * 2 // 50
+                while True:
+                    data = capture.stdout.read(frame)
+                    if not data:
+                        break
+                    while len(data) < frame:
+                        more = capture.stdout.read(frame-len(data))
+                        if not more:
+                            return
+                        data += more
+                    handler.wfile.write(data)
+                    if voice:
+                        block = handler.rfile.read(frame)
+                        if len(block) != frame:
+                            break
+                        mic.stdin.write(block)
+            except OSError:
+                pass
+            finally:
+                if pulse('get-default-sink') == 'innesto_phone':
+                    route(old, 'innesto_phone')
+    finally:
+        exclusive.release()

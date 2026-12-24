@@ -36,6 +36,16 @@ Altri POST disponibili su /lock, /screen/off, /bluetooth/MAC/connect e /bluetoot
 
 Il token concede tutti i comandi. Custodiscilo come una password. Per revocarlo arresta il servizio, elimina ~/.config/innesto/token e riavvia il servizio. Per disattivare l'API usa systemctl --user disable --now innesto.service. Non inoltrare la porta dal router.
 
+## Audio automatico
+
+Installa pulseaudio-utils e usa PipeWire con pipewire-pulse oppure PulseAudio. Con le cuffie associate a entrambi i dispositivi e collegate al telefono, premi **Auto** sotto Audio automatico. La notifica indica lo stato e permette di fermare il servizio. Il controllo va riattivato dopo un riavvio. I pulsanti Bluetooth manuali lo fermano.
+
+- Il telefono controlla ogni due secondi se il PC ha flussi audio attivi, non sospesi e non silenziati. Un'app che mantiene aperto un flusso silenzioso può attivare lo switch.
+- Innesto prova a spostare le cuffie sul PC e seleziona l'uscita Bluetooth. Se il tentativo fallisce, ripristina le cuffie sul telefono e inoltra l'audio del PC via TLS. La distanza non viene misurata.
+- **Relay Wi-Fi** salta il tentativo diretto e rimane attivo fino allo stop. In modalità Auto il relay si ferma dopo circa 12 secondi senza flussi attivi. Una connessione diretta riuscita rimane sul PC.
+- Per la voce seleziona **Microfono cuffie nel relay**, concedi il permesso Android e premi di nuovo Auto o Relay Wi-Fi. Seleziona **InnestoMic** come ingresso nell'app del PC. Il profilo voce usa PCM mono 16 kHz in entrambe le direzioni, quello stereo 48 kHz solo in ascolto. Il microfono può trasmettere per tutta la sessione voce anche senza app in ascolto. Ferma il servizio dalla notifica a fine utilizzo.
+- Il relay trasferisce l'audio dell'uscita predefinita, anche con desktop bloccato. Usa solo su rete fidata. Chi possiede il token HTTPS può richiedere il flusso audio del PC. Il servizio non salva registrazioni.
+
 ## Anteprima schermo
 
 Installa gnome-screenshot e python3-pil sul PC. Sul telefono scegli **Anteprima schermo** e usa **Aggiorna anteprima** per acquisire un nuovo fotogramma. GET /preview restituisce un JPEG di tutti i monitor fino a 1920 × 1200. Chi possiede il token può vedere il desktop sbloccato. Il servizio verifica il blocco prima e dopo la cattura e risponde con HTTP 423 a sessione bloccata. Un'immagine già caricata resta visibile fino all'aggiornamento o alla chiusura. Passando a un'altra app l'anteprima si chiude.

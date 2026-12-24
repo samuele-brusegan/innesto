@@ -76,6 +76,7 @@ public class Main extends Activity {
 
     void transfer(String id, boolean toPhone) {
         if (busy) return;
+        stopService(new Intent(this,Bridge.class));
         busy = true;
         feedback.setText(toPhone ? "Passaggio al telefono…" : "Passaggio al PC…");
         worker.execute(() -> {
@@ -152,6 +153,33 @@ public class Main extends Activity {
         if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)
             requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 1);
         button(root,"Aggiorna",() -> request(""));
+        label("Audio automatico",24,Color.WHITE);
+        label("Quando il PC riproduce audio, prova il Bluetooth diretto. Se non riesce, usa il Wi-Fi. Il microfono è facoltativo e riduce la qualità audio.",15,0xffb5c8ca);
+        CheckBox mic = new CheckBox(this);
+        mic.setText("Microfono cuffie nel relay · profilo voce");
+        root.addView(mic);
+        for (String id : getSystemService(CompanionDeviceManager.class).getAssociations()) {
+            BluetoothDevice device = authorized(id.toUpperCase(java.util.Locale.ROOT));
+            if (device == null || device.getBluetoothClass() == null) continue;
+            int type = device.getBluetoothClass().getDeviceClass();
+            if (type != BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES &&
+                type != BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET &&
+                type != BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE) continue;
+            button(root,"Auto · "+device.getName(),() -> startBridge(device,mic.isChecked(),false));
+            button(root,"Relay Wi-Fi · "+device.getName(),() -> startBridge(device,mic.isChecked(),true));
+        }
+        button(root,"Ferma audio automatico",() -> stopService(new Intent(this,Bridge.class)));
+    }
+    void startBridge(BluetoothDevice d, boolean voice, boolean force) {
+        if (voice && checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
+            requestPermissions(new String[]{"android.permission.RECORD_AUDIO"},2);
+            return;
+        }
+        if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},3);
+        startForegroundService(new Intent(this,Bridge.class).putExtra("mac",d.getAddress())
+            .putExtra("voice",voice).putExtra("force",force));
+        Toast.makeText(this,"Stato audio nella notifica Innesto",Toast.LENGTH_SHORT).show();
     }
     protected void onResume() { super.onResume(); request(""); }
     protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }

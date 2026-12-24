@@ -12,6 +12,7 @@ import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import innesto
+import soundbridge
 
 CONFIG = Path.home() / '.config/innesto'
 
@@ -73,6 +74,9 @@ class API(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.reply({}, 401)
         try:
+            if self.path == '/audio/status':
+                return self.reply(dict(playing=soundbridge.playing(),
+                                       relay=soundbridge.exclusive.locked()))
             if self.path == '/preview':
                 if not capture_lock.acquire(False):
                     return self.reply({}, 429)
@@ -112,6 +116,13 @@ class API(BaseHTTPRequestHandler):
         actions = {'/lock': 'lock', '/screen/on': 'on', '/screen/off': 'off'}
         bt = re.fullmatch('/bluetooth/([A-F0-9:]{17})/(connect|disconnect)', self.path)
         try:
+            if self.path in ('/audio/stereo', '/audio/voice'):
+                return soundbridge.stream(self, self.path.endswith('/voice'))
+            direct = re.fullmatch('/audio/direct/([A-F0-9:]{17})', self.path)
+            if direct and direct[1] in paired():
+                if not paired()[direct[1]]['connected']:
+                    bluetooth('connect', direct[1])
+                return self.reply({'ok': soundbridge.direct(direct[1])})
             if self.path in actions:
                 innesto.local(actions[self.path])
             elif bt and bt[1] in paired():

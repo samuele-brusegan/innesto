@@ -10,7 +10,7 @@ cp "$conf/cert.pem" build/res/raw/pc.pem
 cd build
 aapt2 compile --dir res -o resources.zip
 aapt2 link -I "$jar" --manifest ../AndroidManifest.xml -o base.apk resources.zip
-javac -source 8 -target 8 -classpath "$jar" -d classes ../Main.java
+javac -source 8 -target 8 -classpath "$jar" -d classes ../Main.java ../Bridge.java
 d8 --min-api 29 --lib "$jar" classes/it/brusegan/innesto/*.class
 zip -q base.apk classes.dex
 zipalign -f 4 base.apk aligned.apk
