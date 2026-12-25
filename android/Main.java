@@ -76,6 +76,7 @@ public class Main extends Activity {
         summary.setText("App aperte · "+list(pc,"open_apps")+"\n"+playing+
             (output==null?"":"\nVolume · "+(output.optBoolean("muted")?"Muto":output.optInt("volume_percent")+"%"))+
             "\nCPU "+pc.optDouble("cpu_percent")+"%    RAM "+pc.optDouble("ram_percent")+"%    Attivo da "+pc.optLong("uptime_s")/60+" min");
+        ((Button)mediaBar.getChildAt(1)).setText(track==null?"▶\nRiproduci":"Ⅱ\nPausa");
         mediaBar.setVisibility(pc.optJSONArray("players")!=null && pc.optJSONArray("players").length()>0?View.VISIBLE:View.GONE);
     }
     String url, token;
@@ -95,11 +96,50 @@ public class Main extends Activity {
         Button b = new Button(this);
         b.setAllCaps(false);
         b.setText(name);
-        b.setTextSize(16);
+        int icon=0;
+        if(name.equals("Usa sul PC"))icon=R.drawable.monitor;
+        if(name.equals("Usa sul telefono"))icon=R.drawable.phone;
+        if(name.equals("Chiudi"))icon=R.drawable.close;
+        if(name.equals("Scrivi sul PC"))icon=R.drawable.keys;
+        if(name.equals("Aggiorna anteprima"))icon=R.drawable.refresh;
+        if(icon!=0){
+            b.setCompoundDrawablesWithIntrinsicBounds(icon,0,0,0);
+            b.setCompoundDrawablePadding(dp(4));
+            b.setPadding(dp(7),0,dp(7),0);
+            b.setLetterSpacing(0);
+        }
+        b.setTextSize(name.startsWith("Usa sul")?14:16);
         b.setTextColor(Color.WHITE);
         b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff204841));
         b.setOnClickListener(v -> fn.run());
         parent.addView(b, -1, dp(60));
+    }
+    void action(LinearLayout parent,int icon,String title,String hint,Runnable run) {
+        Button b=new Button(this);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTextColor(Color.WHITE);
+        b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        b.setLetterSpacing(0);
+        b.setPadding(dp(16),dp(13),dp(14),dp(13));
+        b.setCompoundDrawablePadding(dp(15));
+        android.graphics.drawable.Drawable symbol=getDrawable(icon).mutate();
+        symbol.setTint(0xff83e8ca);
+        b.setCompoundDrawablesRelativeWithIntrinsicBounds(symbol,null,null,null);
+        android.text.SpannableString text=new android.text.SpannableString(title+"\n"+hint);
+        text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,title.length(),0);
+        text.setSpan(new android.text.style.RelativeSizeSpan(.84f),title.length()+1,text.length(),0);
+        text.setSpan(new android.text.style.ForegroundColorSpan(0xffbdd4d2),title.length()+1,text.length(),0);
+        b.setText(text);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xff162f30);
+        bg.setCornerRadius(dp(15));
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x447fe1c0),bg,null));
+        b.setOnClickListener(v->run.run());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.topMargin=dp(8);
+        parent.addView(b,lp);
     }
     TextView feedback;
     boolean busy;
@@ -196,7 +236,7 @@ public class Main extends Activity {
         scroll.setBackgroundColor(0xff0c191b);
         root = new LinearLayout(this);
         root.setOrientation(1);
-        root.setPadding(dp(22),dp(48),dp(22),dp(60));
+        root.setPadding(dp(18),dp(34),dp(18),dp(60));
         scroll.addView(root);
         setContentView(scroll);
         label("Innesto",30,Color.WHITE);
@@ -221,9 +261,12 @@ public class Main extends Activity {
                 scroll.scrollTo(0,0);
             });
             Button tab=(Button)tabs.getChildAt(i);
-            tab.setTextSize(14);
-            tab.setPadding(0,0,0,0);
-            tab.setLayoutParams(new LinearLayout.LayoutParams(0,dp(54),i==2?1.55f:1));
+            tab.setTextSize(13);
+            tab.setCompoundDrawablesWithIntrinsicBounds(0,new int[]{R.drawable.monitor,R.drawable.audio,R.drawable.bolt}[i],0,0);
+            tab.setCompoundDrawablePadding(dp(3));
+            tab.setPadding(0,dp(11),0,dp(10));
+            tab.setLetterSpacing(0);
+            tab.setLayoutParams(new LinearLayout.LayoutParams(0,dp(68),i==2?1.55f:1));
         }
         tabs.getChildAt(0).performClick();
         root=pages[0];
@@ -236,32 +279,37 @@ public class Main extends Activity {
         String[] commands={"previous","toggle","next"};
         for(int i=0;i<3;i++){
             int n=i;
-            button(mediaBar,new String[]{"⏮","▶ / Ⅱ","⏭"}[i],()->request("/media/"+commands[n]));
-            mediaBar.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0,dp(50),1));
+            button(mediaBar,new String[]{"⏮\nPrecedente","▶ / Ⅱ\nPausa","⏭\nSuccessivo"}[i],()->request("/media/"+commands[n]));
+            Button control=(Button)mediaBar.getChildAt(i);
+            control.setPadding(0,0,0,0);
+            control.setLetterSpacing(0);
+            control.setTextSize(12);
+            control.setLayoutParams(new LinearLayout.LayoutParams(0,dp(60),1));
             mediaBar.getChildAt(i).setContentDescription(new String[]{"Precedente","Riproduci o metti in pausa","Successivo"}[i]);
         }
-        button(root,"Blocca PC",() -> new AlertDialog.Builder(this).setMessage("Bloccare il PC?")
+        action(root,R.drawable.lock,"Blocca il PC","Richiede lo sblocco per tornare alla sessione.",() -> new AlertDialog.Builder(this).setMessage("Bloccare il PC?")
             .setPositiveButton("Blocca",(d,i) -> request("/lock")).setNegativeButton("Annulla",null).show());
-        button(root,"Spegni schermo",() -> request("/screen/off"));
-        button(root,"Accendi schermo",() -> request("/screen/on"));
-        button(root,"Anteprima schermo",this::showPreview);
-        button(root,"Desktop live · Mouse e tastiera",() -> new Live(this).open());
+        action(root,R.drawable.moon,"Spegni i monitor","Il PC resta attivo e la sessione resta aperta.",() -> request("/screen/off"));
+        action(root,R.drawable.sun,"Riaccendi i monitor","Se il PC è bloccato, rimane bloccato.",() -> request("/screen/on"));
+        action(root,R.drawable.photo,"Guarda un’istantanea","Mostra tutti i monitor. Aggiorna quando vuoi.",this::showPreview);
+        action(root,R.drawable.live,"Controlla il desktop","Video in diretta, touchpad e tastiera sul telefono.",() -> new Live(this).open());
         label("Bluetooth",24,Color.WHITE);
-        feedback = label("Scegli dove usare la periferica.",15,0xffb5c8ca);
+        feedback = label("Tocca la destinazione. Innesto scollega la periferica dall’altro dispositivo.",15,0xffb5c8ca);
         devices = new LinearLayout(this);
         devices.setOrientation(1);
         root.addView(devices);
         if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)
             requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 1);
-        button(root,"Aggiorna",() -> request(""));
+        action(root,R.drawable.refresh,"Aggiorna dispositivi","Rileggi lo stato del PC e le connessioni Bluetooth.",() -> request(""));
         root=pages[1];
         label("Dal telefono al PC",20,Color.WHITE);
-        button(root,"Uscita audio Bluetooth del PC",this::pairAudio);
+        action(root,R.drawable.bt,"Ascolta il telefono sul PC","Associa il PC via Bluetooth, poi sceglilo come uscita audio Android.",this::pairAudio);
         label("Audio automatico",24,Color.WHITE);
-        label("Quando il PC riproduce audio, prova il Bluetooth diretto. Se non riesce, usa il Wi-Fi. Il microfono è facoltativo e riduce la qualità audio.",15,0xffb5c8ca);
+        label("Auto prova prima il Bluetooth e passa al Wi-Fi se il PC è fuori portata.",15,0xffb5c8ca);
         CheckBox mic = new CheckBox(this);
-        mic.setText("Microfono cuffie nel relay · profilo voce");
+        mic.setText("Usa anche il microfono delle cuffie via Wi-Fi (qualità voce)");
         root.addView(mic);
+        int headsetStart=root.getChildCount();
         for (String id : getSystemService(CompanionDeviceManager.class).getAssociations()) {
             BluetoothDevice device = authorized(id.toUpperCase(java.util.Locale.ROOT));
             if (device == null || device.getBluetoothClass() == null) continue;
@@ -288,18 +336,23 @@ public class Main extends Activity {
                 }
             });
             root.addView(resume);
-            button(root,"Auto · "+device.getName(),() -> startBridge(device,mic.isChecked(),false));
-            button(root,"Relay Wi-Fi · "+device.getName(),() -> startBridge(device,mic.isChecked(),true));
+            action(root,R.drawable.audio,"Auto · "+device.getName(),"Quando il PC riproduce audio, sposta le cuffie sul PC. Dopo 12 s di pausa tornano al telefono.",() -> startBridge(device,mic.isChecked(),false));
+            action(root,R.drawable.wifi,"Via Wi-Fi · "+device.getName(),"Le cuffie restano sul telefono, che riceve l’audio del PC fino allo stop.",() -> startBridge(device,mic.isChecked(),true));
         }
-        button(root,"Microfono del telefono → PC",() -> startBridge(null,true,true));
-        button(root,"Ferma audio e microfono",() -> Auto.stop(this));
+        if(root.getChildCount()==headsetStart){
+            mic.setVisibility(View.GONE);
+            label("Nessuna cuffia disponibile. Attiva il Bluetooth e verifica che le cuffie siano associate a Innesto.",14,0xffb5c8ca);
+        }
+        label("Microfono",20,Color.WHITE);
+        action(root,R.drawable.mic,"Usa il telefono come microfono","Sul PC scegli InnestoMic come ingresso. Sostituisce il relay in corso.",() -> startBridge(null,true,true));
+        action(root,R.drawable.stop,"Ferma audio e microfono","Interrompe il collegamento e sospende Auto fino al prossimo avvio.",() -> Auto.stop(this));
         root=pages[2];
         nearby=label("Ricerca nella rete locale…",16,0xff8ce6cb);
         label("Accesso diretto",22,Color.WHITE);
         label("Usa il widget dalla Home. Per i comandi singoli scegli i riquadri da aggiungere al pannello rapido.",15,0xffb5c8ca);
         android.appwidget.AppWidgetManager widgets=android.appwidget.AppWidgetManager.getInstance(this);
         if(widgets.isRequestPinAppWidgetSupported())
-            button(root,"Aggiungi widget alla Home",()->widgets.requestPinAppWidget(
+            action(root,R.drawable.grid,"Widget sulla Home","Blocca il PC, cambia lo stato dei monitor o apri il desktop live.",()->widgets.requestPinAppWidget(
                 new ComponentName(this,Panel.class),null,null));
         if(Build.VERSION.SDK_INT>=33) {
             Class<?>[] classes={Panel.Lock.class,Panel.Display.class,Panel.Audio.class};
@@ -307,7 +360,7 @@ public class Main extends Activity {
             int[] icons={android.R.drawable.ic_lock_lock,android.R.drawable.ic_menu_view,android.R.drawable.ic_media_play};
             for(int j=0;j<classes.length;j++){
                 int n=j;
-                button(root,"+  "+tiles[j],()->getSystemService(StatusBarManager.class).requestAddTileService(
+                action(root,R.drawable.add,"Aggiungi · "+tiles[j],new String[]{"Blocca subito il PC con un tocco.","Spegne o riaccende i monitor del PC.","Avvia o ferma lo switch automatico delle cuffie."}[j],()->getSystemService(StatusBarManager.class).requestAddTileService(
                     new ComponentName(this,classes[n]),tiles[n],android.graphics.drawable.Icon.createWithResource(this,
                     icons[n]),getMainExecutor(),result->{}));
             }
@@ -316,7 +369,7 @@ public class Main extends Activity {
             new Live(this).open();
         label("Prossimità",24,Color.WHITE);
         label("Blocca il PC se il segnale Bluetooth manca per 35 secondi. Anche spegnere il Bluetooth o chiudere il servizio può bloccarlo. Disattiva dalla notifica.",15,0xffb5c8ca);
-        button(root,"Attiva blocco di prossimità",() -> {
+        action(root,R.drawable.lock,"Attiva il blocco automatico","Attendi la conferma nella notifica. Da lì puoi anche disattivarlo.",() -> {
             if (checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE")!=0 ||
                 checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0) {
                 requestPermissions(new String[]{"android.permission.BLUETOOTH_ADVERTISE",
@@ -325,7 +378,7 @@ public class Main extends Activity {
             }
             startForegroundService(new Intent(this,Beacon.class));
         });
-        if(Build.VERSION.SDK_INT>=33) button(root,"Aggiungi ai comandi rapidi",() ->
+        if(Build.VERSION.SDK_INT>=33) action(root,R.drawable.grid,"Menu rapido Innesto","Aggiunge un solo riquadro con tutti i comandi principali.",() ->
             getSystemService(StatusBarManager.class).requestAddTileService(
                 new ComponentName(this,Quick.class),"Innesto",android.graphics.drawable.Icon.createWithResource(this,
                     android.R.drawable.ic_menu_view),getMainExecutor(),result -> {}));

@@ -8,6 +8,8 @@ mkdir -p build/{res/xml,res/raw,classes}
 cp network.xml widget.xml build/res/xml/
 mkdir -p build/res/layout build/src
 cp panel.xml build/res/layout/
+mkdir -p build/res/drawable
+cp icons/*.xml build/res/drawable/
 cp "$conf/cert.pem" build/res/raw/pc.pem
 cd build
 aapt2 compile --dir res -o resources.zip
