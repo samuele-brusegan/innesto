@@ -16,6 +16,7 @@ public class Beacon extends Service {
     NotificationManager notifications;
     final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
     final UUID beacon = UUID.randomUUID();
+    static volatile boolean active;
     volatile boolean stopping;
     public IBinder onBind(Intent i) {return null;}
     Notification info(String text) {
@@ -28,7 +29,8 @@ public class Beacon extends Service {
     String api(boolean post,boolean enable) throws Exception {
         SharedPreferences p=getSharedPreferences("Main",0);
         HttpsURLConnection c=(HttpsURLConnection)new URL("https://"+p.getString("host","")+":8743/proximity").openConnection();
-        c.setRequestProperty("Authorization","Bearer "+p.getString("token",""));
+        Profiles.secure(this,c);
+        c.setRequestProperty("Authorization","Bearer "+Profiles.token(this));
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(4000);
         c.setReadTimeout(6000);
@@ -68,6 +70,7 @@ public class Beacon extends Service {
         notifications=getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel("near","Prossimità",2));
         startForeground(18,info("Attendo il segnale sul PC"));
+        active=true;
         advertiser=getSystemService(BluetoothManager.class).getAdapter().getBluetoothLeAdvertiser();
         if(advertiser==null) { stopSelf(); return START_NOT_STICKY; }
         advertiser.startAdvertising(new AdvertiseSettings.Builder().setConnectable(false)
@@ -76,6 +79,7 @@ public class Beacon extends Service {
         return START_NOT_STICKY;
     }
     public void onDestroy() {
+        active=false;
         if(advertiser!=null) advertiser.stopAdvertising(callback);
         executor.shutdownNow();
         super.onDestroy();

@@ -1,12 +1,12 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
  android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent"
- android:background="#102523" android:padding="8dp" android:gravity="center_vertical">
+ android:background="@drawable/widget_bg" android:padding="8dp" android:gravity="center_vertical">
  <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="40dp"
  android:gravity="center_vertical" android:paddingLeft="8dp" android:textColor="#90E9D1"
  android:text="INNESTO    ·    Aggiorna stato" android:textSize="14sp"/>
  <LinearLayout android:layout_width="match_parent" android:layout_height="54dp">
-  <Button android:id="@+id/lock" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:drawableTop="@drawable/lock" android:contentDescription="Blocca il PC" android:text="Blocca" android:textAllCaps="false" android:textSize="13sp" android:padding="1dp" android:textColor="#FFFFFF" android:background="#235149" android:layout_margin="2dp"/>
-  <Button android:id="@+id/display" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:drawableTop="@drawable/monitor" android:contentDescription="Accendi o spegni i monitor" android:text="Schermo" android:textAllCaps="false" android:textSize="13sp" android:padding="1dp" android:textColor="#FFFFFF" android:background="#235149" android:layout_margin="2dp"/>
-  <Button android:id="@+id/live" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:drawableTop="@drawable/live" android:contentDescription="Apri il desktop in diretta" android:text="Live" android:textAllCaps="false" android:textSize="13sp" android:padding="1dp" android:textColor="#FFFFFF" android:background="#235149" android:layout_margin="2dp"/>
+  <Button android:id="@+id/lock" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:drawableTop="@drawable/lock" android:contentDescription="Blocca il PC" android:text="Blocca" android:textAllCaps="false" android:textSize="13sp" android:padding="1dp" android:textColor="#FFFFFF" android:background="@drawable/widget_btn" android:layout_margin="2dp"/>
+  <Button android:id="@+id/display" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:drawableTop="@drawable/monitor" android:contentDescription="Accendi o spegni i monitor" android:text="Schermo" android:textAllCaps="false" android:textSize="13sp" android:padding="1dp" android:textColor="#FFFFFF" android:background="@drawable/widget_btn" android:layout_margin="2dp"/>
+  <Button android:id="@+id/live" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:drawableTop="@drawable/live" android:contentDescription="Apri il desktop in diretta" android:text="Live" android:textAllCaps="false" android:textSize="13sp" android:padding="1dp" android:textColor="#FFFFFF" android:background="@drawable/widget_btn" android:layout_margin="2dp"/>
  </LinearLayout>
 </LinearLayout>

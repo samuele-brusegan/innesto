@@ -12,7 +12,13 @@
  <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
- <application android:allowBackup="false" android:label="Innesto" android:theme="@android:style/Theme.Material.NoActionBar" android:networkSecurityConfig="@xml/network">
+ <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+ <uses-permission android:name="android.permission.CAMERA"/>
+ <uses-feature android:name="android.hardware.camera" android:required="false"/>
+ <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
+ <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+ <uses-feature android:name="android.software.leanback" android:required="false"/>
+ <application android:banner="@drawable/innesto" android:icon="@drawable/innesto" android:usesCleartextTraffic="false" android:allowBackup="false" android:label="Innesto" android:theme="@android:style/Theme.Material.NoActionBar" android:networkSecurityConfig="@xml/network">
   <service android:name=".Bridge" android:exported="false" android:foregroundServiceType="connectedDevice|microphone"/>
   <service android:name=".Beacon" android:exported="false" android:foregroundServiceType="connectedDevice"/>
   <service android:name=".Quick" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:icon="@android:drawable/ic_menu_view" android:label="Innesto" android:exported="true">
@@ -39,6 +45,7 @@
    <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
   </service>
   <activity android:name=".Main" android:exported="true">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
  </application>

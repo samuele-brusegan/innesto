@@ -28,5 +28,5 @@ if [ "$#" = 1 ]; then
  source "$conf/network"
  adb -s "$1" install -r Innesto.apk
  adb -s "$1" shell pm grant it.brusegan.innesto android.permission.BLUETOOTH_CONNECT
- printf 'am start -n it.brusegan.innesto/.Main --es host %s --es token %s\n' "$INNESTO_IP" "$(< "$conf/token")" | adb -s "$1" shell -T
+ adb -s "$1" shell am start -n it.brusegan.innesto/.Main
 fi

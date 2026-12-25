@@ -5,12 +5,14 @@ import android.companion.CompanionDeviceManager;
 
 public class Auto extends BroadcastReceiver {
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("Main",0);}
+    static boolean paused(Context c){return prefs(c).getLong("until",0)>System.currentTimeMillis();}
     static void stop(Context c) {
         prefs(c).edit().putBoolean("paused",true).apply();
         c.stopService(new Intent(c,Bridge.class));
     }
     static boolean start(Context c,String connected) {
         SharedPreferences p=prefs(c);
+        if(paused(c))return false;
         String mac=p.getString("favorite","");
         if(connected!=null && !connected.equalsIgnoreCase(mac))return false;
         if(c.checkSelfPermission("android.permission.BLUETOOTH_CONNECT")!=0)return false;

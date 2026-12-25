@@ -1,0 +1,133 @@
+"""Portable profile for Windows and Linux user sessions. Requires cryptography and psutil."""
+import datetime
+import ctypes
+import http.server
+import ipaddress
+import json
+import os
+import pathlib
+import secrets
+import socket
+import ssl
+import subprocess
+import sys
+import time
+import psutil
+import access
+
+ROOT=access.folder.parent
+WIN=sys.platform=='win32'
+
+
+def setup(ip):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes,serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    if (ROOT/'network').exists():
+        raise SystemExit('Profilo già configurato')
+    addr=ipaddress.ip_address(ip)
+    key=rsa.generate_private_key(public_exponent=65537,key_size=3072)
+    name=x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,'Innesto')])
+    now=datetime.datetime.now(datetime.timezone.utc)
+    cert=(x509.CertificateBuilder().subject_name(name).issuer_name(name)
+        .public_key(key.public_key()).serial_number(x509.random_serial_number())
+        .not_valid_before(now-datetime.timedelta(minutes=1)).not_valid_after(now+datetime.timedelta(days=365))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(addr)]),critical=False)
+        .sign(key,hashes.SHA256()))
+    (ROOT/'key.pem').write_bytes(key.private_bytes(serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+    (ROOT/'cert.pem').write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (ROOT/'token').write_text(secrets.token_hex(32))
+    (ROOT/'network').write_text('INNESTO_IP='+str(addr))
+
+
+def windows_apps():
+    user=ctypes.windll.user32
+    pids=set()
+    @ctypes.WINFUNCTYPE(ctypes.c_int,ctypes.c_void_p,ctypes.c_void_p)
+    def window(hwnd,_):
+        h=ctypes.c_void_p(hwnd)
+        if user.IsWindowVisible(h) and user.GetWindowTextLengthW(h):
+            pid=ctypes.c_ulong()
+            user.GetWindowThreadProcessId(h,ctypes.byref(pid))
+            pids.add(pid.value)
+        return 1
+    user.EnumWindows(window,0)
+    return sorted({p.info['name'] for p in psutil.process_iter(['name']) if p.pid in pids and p.info['name']})
+
+
+def state():
+    locked=apps=None
+    if WIN:
+        apps=windows_apps()
+        user=ctypes.windll.user32
+        user.OpenInputDesktop.restype=ctypes.c_void_p
+        desk=user.OpenInputDesktop(0,False,0x100)
+        locked=not desk
+        if desk:
+            user.CloseDesktop(ctypes.c_void_p(desk))
+    else:
+        try:
+            locked=subprocess.check_output(['loginctl','show-session','auto','-p','LockedHint','--value'],
+                timeout=2).strip()==b'yes'
+        except (OSError,subprocess.SubprocessError):
+            pass
+    return dict(hostname=socket.gethostname(),locked=locked,open_apps=apps,
+        cpu_percent=psutil.cpu_percent(.1),ram_percent=psutil.virtual_memory().percent,
+        uptime_s=int(time.time()-psutil.boot_time()),screen_active=None,screen_off=None,
+        screensaver=locked,players=[],audio_apps=None,portable=True)
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def reply(self,status,data):
+        body=json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header('Content-Type','application/json')
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Content-Length',str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def dispatch(self):
+        if not access.allowed(self.headers.get('Authorization','').encode(),self.server.token,self.path,self.command):
+            return self.reply(401,{})
+        try:
+            if self.command=='GET' and self.path=='/status':
+                return self.reply(200,state())
+            if self.command=='POST' and self.path=='/lock':
+                if WIN:
+                    if not ctypes.windll.user32.LockWorkStation():
+                        return self.reply(503,{})
+                else:
+                    subprocess.run(['loginctl','lock-session','auto'],timeout=3,check=True)
+            elif self.command=='POST' and self.path in ('/screen/on','/screen/off'):
+                on=self.path.endswith('/on')
+                if WIN:
+                    ctypes.windll.user32.SendMessageTimeoutW(0xffff,0x112,0xf170,-1 if on else 2,2,2000,None)
+                elif os.getenv('XDG_SESSION_TYPE')=='x11':
+                    subprocess.run(['xset','dpms','force','on' if on else 'off'],check=True,timeout=3)
+                else:
+                    return self.reply(501,{})
+            else:
+                return self.reply(404,{})
+            self.reply(200,{'ok':True})
+        except Exception:
+            self.reply(503,{})
+    do_GET=do_POST=dispatch
+
+
+if __name__=='__main__':
+    os.umask(0o077)
+    ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if len(sys.argv)==2:
+        setup(sys.argv[1])
+    addr=(ROOT/'network').read_text().split('INNESTO_IP=')[1].splitlines()[0]
+    srv=http.server.ThreadingHTTPServer((addr,8743),Handler)
+    srv.token=(ROOT/'token').read_bytes().strip()
+    if len(srv.token)!=64:
+        raise SystemExit('Token non valido')
+    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version=ssl.TLSVersion.TLSv1_3
+    ctx.load_cert_chain(ROOT/'cert.pem',ROOT/'key.pem')
+    srv.socket=ctx.wrap_socket(srv.socket,server_side=True)
+    srv.serve_forever()

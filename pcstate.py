@@ -72,12 +72,19 @@ def output():
 def receiver():
     import re
     info = subprocess.check_output(['bluetoothctl','show'],timeout=2,text=True,
-                                               env=dict(os.environ,LC_ALL='C'))
+                                               env=dict(os.environ,LC_ALL='C.UTF-8'))
     mac = re.search(r'Controller ([0-9A-F:]{17})',info)
     alias = re.search(r'Alias: (.+)',info)
     if mac and alias and '0000110b-' in info and 'Powered: yes' in info:
         return {'address':mac[1],'name':alias[1]}
     return None
+
+
+@optional
+def monitors():
+    name='org.gnome.Mutter.DisplayConfig'
+    config=innesto.call('/org/gnome/Mutter/DisplayConfig',name,'GetCurrentState',dest=name)
+    return [spec[0] for group in config[2] for spec in group[5]]
 
 
 def snapshot(mode, screensaver):
@@ -91,7 +98,7 @@ def snapshot(mode, screensaver):
     battery = optional(psutil.sensors_battery)()
     idle = optional(lambda:innesto.call('/org/gnome/Mutter/IdleMonitor/Core',
         'org.gnome.Mutter.IdleMonitor','GetIdletime',dest='org.gnome.Mutter.IdleMonitor')[0]//1000)()
-    return dict(hostname=socket.gethostname(),bluetooth_receiver=receiver(),locked=lock,screen_active=mode==0,
+    return dict(hostname=socket.gethostname(),monitors=monitors(),bluetooth_receiver=receiver(),locked=lock,screen_active=mode==0,
         screen_off=mode in (1,2,3) if mode>=0 else None,screensaver=screensaver,
         open_apps=applications(),players=media,now_playing=next(
             (p for p in media or [] if p['state']=='Playing'),None),

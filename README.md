@@ -2,6 +2,28 @@
 
 Controllo di una sessione GNOME da Android e via HTTPS. Il pannello desktop usa GSConnect per i dispositivi associati. Il servizio HTTPS controlla direttamente il PC su cui gira, anche a pannello chiuso.
 
+## Computer e familiari
+
+Ogni server usa il proprio indirizzo IPv4, certificato e token. Dalla cartella del progetto sul computer da collegare genera il file adatto.
+
+- `python3 access.py owner` esporta il profilo completo del proprietario, solo per il tuo telefono personale.
+- `python3 access.py grant cucina --role media` concede stato ridotto e controlli multimediali per 30 giorni. Con `--role status` concede solo la lettura. Sono visibili i metadati dei lettori anche a PC bloccato. Niente desktop, password, elenco app, camera, Bluetooth o blocco. Usa nomi distinti per ciascuna persona e dispositivo.
+- `python3 access.py list` mostra le autorizzazioni e `python3 access.py revoke cucina` revoca quella specifica. Riemettere un profilo con lo stesso nome invalida il precedente.
+
+Il JSON contiene un segreto in chiaro. Trasferiscilo via USB privata o un canale cifrato, importalo da **Automazioni → Cambia PC** e cancella le copie. Non condividere il profilo owner. Sul telefono i token sono cifrati con Android Keystore. Un solo profilo per IPv4. Il cambio ferma l'audio automatico. Usa utenti Android separati se lo stesso telefono è condiviso. La pausa sospende i comandi Innesto del telefono per 15, 30, 60 o 120 minuti. Non disassocia GSConnect o il Bluetooth di sistema. Riavvia l'audio manualmente alla fine della pausa.
+
+## Schermi, sicurezza e videocamera
+
+Apri Controlla il desktop e scegli il monitor GNOME. Per cambiarlo chiudi e riapri la vista. L'API usa X-Monitor con un connettore elencato in GET /status. Spegni e riaccendi restano globali.
+
+Lo sblocco richiede il token owner e la password dell'utente Linux attivo. Richiede python3-pam e logind. La password transita nel canale TLS, viene verificata da PAM sul computer e non viene registrata dal server. Massimo un tentativo ogni 10 secondi. Il salvataggio facoltativo sul telefono usa AES-GCM e biometria forte per ogni operazione. La biometria può essere diversa dall'impronta. Usa solo profili di PC fidati.
+
+Apri **Videocamera per il PC**, concedi il permesso e riapri la funzione. Sul PC esegui `python3 video.py --view` per vedere il flusso o cattura la finestra con OBS. Se esiste già un dispositivo v4l2loopback dedicato, sostituisci VIDEO con il suo percorso in `python3 video.py | ffmpeg -f mjpeg -framerate 8 -i pipe:0 -vf format=yuv420p -f v4l2 VIDEO`. La fotocamera posteriore trasmette solo in primo piano. È un ingresso video MJPEG, non un driver di sistema. Nessuna registrazione su disco. La modalità multipoint va abilitata solo sugli accessori compatibili. Il firmware decide quale sorgente riprodurre.
+
+## Agente portabile sperimentale
+
+Su una macchina diversa, con Python 3, psutil e cryptography, copia portable.py e access.py. Avvia `python portable.py IP_DEL_PC` una volta e poi `python portable.py`. Usa il profilo owner generato da access.py. Richiede una rete privata. Supporta stato e blocco su Windows e Linux con logind. Monitor via Win32 o X11 con xset. Nessun supporto universale per compositor Wayland, desktop live, audio o sblocco in questo agente. Android TV ha una voce launcher sperimentale. Usa profili limitati sulle TV condivise.
+
 ## Installazione su GNOME
 
 Servono Python 3 con PyGObject, GTK 4, Mutter, GSConnect, OpenSSL, BlueZ e systemd utente. Il servizio presuppone il checkout in ~/agent/innesto. Sostituisci l'indirizzo con quello del PC e riservalo sul router.
@@ -38,7 +60,7 @@ Il token concede tutti i comandi. Custodiscilo come una password. Per revocarlo 
 
 ## Stato e multimedialità
 
-`innesto_api GET status` restituisce un oggetto JSON. Richiede python3-psutil e gir1.2-atspi-2.0. Il token dà accesso anche ai metadati a PC bloccato. La schermata PC aggiorna lo stato ogni cinque secondi quando visibile.
+`innesto_api GET status` restituisce un oggetto JSON. Richiede python3-psutil e gir1.2-atspi-2.0. Il token dà accesso anche ai metadati a PC bloccato. La schermata PC aggiorna lo stato ogni dieci secondi quando visibile.
 
 - `locked` da logind, `screen_off` e `screen_active` da Mutter, `screensaver` da GNOME.
 - `open_apps` elenca le applicazioni con elementi di primo livello visibili ad AT-SPI. Può includere processi ausiliari o omettere applicazioni prive di accessibilità.
@@ -46,7 +68,7 @@ Il token concede tutti i comandi. Custodiscilo come una password. Per revocarlo 
 - `audio_output`, `bluetooth_receiver`, `relay`, `hostname`, `idle_s`, `uptime_s`, `cpu_percent`, `ram_percent`, `battery_percent`, `charging`. Valori non disponibili sono null.
 - POST /media/toggle, /media/previous e /media/next agiscono sul primo lettore in riproduzione, altrimenti sul primo disponibile.
 
-Per pubblicare il PC con Avahi installa avahi-utils e avvia `systemctl --user enable --now "$PWD/innesto-discovery.service"`. La scheda Automazioni mostra i nomi scoperti via mDNS. La connessione usa solo il PC configurato con certificato e token.
+Il servizio usa TLS 1.3. La pubblicazione mDNS in chiaro è disattivata. Il rilevamento dei profili si basa su computer importati esplicitamente.
 
 Per usare il PC tra le uscite Android scegli Audio → Uscita audio Bluetooth del PC e conferma il codice su entrambi i dispositivi. Richiede il profilo ricevitore A2DP del PC. Se già associato, selezionalo nel pannello audio Android. Per esportare i lettori AVRCP a GNOME installa mpris-export.conf in ~/.config/systemd/user/mpris-proxy.service.d/innesto.conf ed esegui systemctl --user daemon-reload e systemctl --user restart mpris-proxy.
 
@@ -89,7 +111,7 @@ Installa gnome-screenshot e python3-pil sul PC. Sul telefono scegli **Anteprima 
 
 ## Android
 
-Con SDK 37.0, build-tools 35.0.0, JDK, zip e ANDROID_HOME configurati, esegui `bash android/build.sh SERIAL_ADB` con un dispositivo autorizzato. Il certificato pubblico del PC viene incluso nell'APK. Al primo avvio ADB configura indirizzo e token. Dopo una rotazione cancella i dati dell'app e ripeti l'installazione. Se cambia IP rigenera il certificato con il nuovo indirizzo prima di ricompilare. Il certificato dura 730 giorni.
+Con SDK 37.0, build-tools 35.0.0, JDK, zip e ANDROID_HOME esegui `bash android/build.sh SERIAL_ADB`. La build non invia più il token tramite intent. Usa il profilo privato al primo avvio. Il certificato del server GNOME dura 730 giorni.
 
 Il passaggio automatico richiede Android API 37 o superiore, Bluetooth attivo e una periferica già abbinata a entrambi i dispositivi. Autorizza una volta ogni periferica per Innesto tramite Companion Device Manager. Sul Poco F7 in debug wireless, sostituisci MAC con l'indirizzo restituito da GET /bluetooth e SERIAL con il dispositivo ADB.
 

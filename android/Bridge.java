@@ -31,18 +31,25 @@ public class Bridge extends Service {
             "audio","Audio automatico",NotificationManager.IMPORTANCE_LOW));
         SharedPreferences p = getSharedPreferences("Main",0);
         host = p.getString("host","");
-        token = p.getString("token","");
+        token = Profiles.token(this);
     }
 
     Notification notice(String text) {
         PendingIntent stop = PendingIntent.getService(this,0,
             new Intent(this,Bridge.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,"audio").setContentTitle("Innesto · Audio")
+        Notification.Builder builder=new Notification.Builder(this,"audio").setContentTitle("Innesto · Audio")
             .setSmallIcon(android.R.drawable.ic_media_play).setContentText(text)
-            .setOngoing(true).setOnlyAlertOnce(true).addAction(0,"Ferma",stop).build();
+            .setOngoing(true).setOnlyAlertOnce(true).addAction(0,"Ferma",stop);
+        if(Build.VERSION.SDK_INT>=36 && text.startsWith("Relay"))
+            builder.setRequestPromotedOngoing(true).setShortCriticalText("Audio");
+        return builder.build();
     }
+    volatile String previous="";
     void status(int job,String text) {
-        if (job == generation) notifications.notify(17,notice(text));
+        if (job == generation && !text.equals(previous)) {
+            previous=text;
+            notifications.notify(17,notice(text));
+        }
     }
     void cancel() {
         generation++;
@@ -61,6 +68,7 @@ public class Bridge extends Service {
         cancel();
         if ("stop".equals(intent.getAction())) { Auto.stop(this); stopSelf(); return START_NOT_STICKY; }
         running=true;
+        previous="";
         boolean voice = intent.getBooleanExtra("voice",false);
         boolean force = intent.getBooleanExtra("force",false);
         int job = generation;
@@ -79,6 +87,7 @@ public class Bridge extends Service {
     JSONObject api(String path,boolean post) throws Exception {
         HttpsURLConnection c = (HttpsURLConnection)new URL("https://"+host+":8743"+path).openConnection();
         c.setRequestProperty("Authorization","Bearer "+token);
+        Profiles.secure(this,c);
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(3500);
         c.setReadTimeout(22000);
@@ -102,12 +111,13 @@ public class Bridge extends Service {
     }
     void monitor(int job,BluetoothDevice d,boolean voice,boolean force) {
         boolean fallback = force, direct = false;
+        boolean multi=getSharedPreferences("Main",0).getBoolean("multi_"+d.getAddress(),false);
         long quiet = 0;
         while(job == generation) {
             try {
                 if(!direct && !linked(d)) {
                     status(job,"In attesa delle cuffie");
-                    Thread.sleep(5000);
+                    Thread.sleep(10000);
                     continue;
                 }
                 boolean active = force || api("/audio/status",false).getBoolean("playing");
@@ -117,7 +127,7 @@ public class Bridge extends Service {
                     else if(quiet==0) quiet=SystemClock.elapsedRealtime();
                     if(call || (quiet!=0 && SystemClock.elapsedRealtime()-quiet>=12000)) {
                         status(job,call?"Chiamata · restituisco le cuffie":"Ritorno al telefono");
-                        if(api("/bluetooth",false).getJSONObject(d.getAddress()).getBoolean("connected"))
+                        if(!multi && api("/bluetooth",false).getJSONObject(d.getAddress()).getBoolean("connected"))
                             api("/bluetooth/"+d.getAddress()+"/disconnect",true);
                         if(generation!=job) return;
                         change(job,d,true);
@@ -141,7 +151,7 @@ public class Bridge extends Service {
                 }
                 if (!fallback && generation==job) {
                     status(job,"Provo il Bluetooth diretto");
-                    change(job,d,false);
+                    if(!multi)change(job,d,false);
                     if (generation!=job) return;
                     boolean ok = false;
                     try {
@@ -171,7 +181,7 @@ public class Bridge extends Service {
 
     void phoneMic(int job,int serviceId) {
         AudioRecord record=null;
-        try(SSLSocket s=(SSLSocket)SSLSocketFactory.getDefault().createSocket()) {
+        try(SSLSocket s=(SSLSocket)Profiles.tls(this,host).createSocket()) {
             socket=s;
             if(generation!=job || audio.getMode()!=AudioManager.MODE_NORMAL) return;
             AudioDeviceInfo builtIn=null;
@@ -240,7 +250,7 @@ public class Bridge extends Service {
         int rate = voice?16000:48000;
         int mask = voice?AudioFormat.CHANNEL_OUT_MONO:AudioFormat.CHANNEL_OUT_STEREO;
         int pcm = AudioFormat.ENCODING_PCM_16BIT;
-        try (SSLSocket s = (SSLSocket)SSLSocketFactory.getDefault().createSocket()) {
+        try (SSLSocket s = (SSLSocket)Profiles.tls(this,host).createSocket()) {
             socket = s;
             AudioDeviceInfo dest = null;
             for(int i=0;i<24 && generation==job && (dest=find(d,voice))==null;i++) Thread.sleep(250);

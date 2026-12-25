@@ -46,7 +46,7 @@ def control(key, event, locked):
         return True
 
 
-def live(handler, locked):
+def live(handler, locked, connector=''):
     global current
     if locked():
         return handler.reply({},423)
@@ -62,7 +62,7 @@ def live(handler, locked):
         opts = {'remote-desktop-session-id':GLib.Variant('s',ident)}
         sc, = innesto.call('/org/gnome/Mutter/ScreenCast',SC,'CreateSession','(a{sv})',(opts,),dest=SC)
         stream, = session(SC,sc,'RecordMonitor','(sa{sv})',
-                          ('',{'cursor-mode':GLib.Variant('u',1)}))
+                          (connector,{'cursor-mode':GLib.Variant('u',1)}))
         nodes = queue.Queue()
         sub = innesto.BUS.signal_subscribe(SC,SC+'.Stream','PipeWireStreamAdded',stream,None,
             Gio.DBusSignalFlags.NONE,lambda *a: nodes.put(a[5].unpack()[0]))

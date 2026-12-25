@@ -44,7 +44,7 @@ class TestAPI(unittest.TestCase):
                     c.close()
                     return response.status
                 self.assertEqual(post('/lock', 'wrong'), 401)
-                self.assertEqual(post('/unlock'), 404)
+                self.assertEqual(post('/unlock'), 400)
                 local.assert_not_called()
                 for path, key in [('/lock','lock'),('/screen/off','off'),('/screen/on','on')]:
                     self.assertEqual(post(path), 200)

@@ -47,13 +47,15 @@ public class Panel extends AppWidgetProvider {
         conn.setInstanceFollowRedirects(false);
         conn.setUseCaches(false);
         conn.setRequestProperty("X-Innesto-Compact","1");
-        conn.setRequestProperty("Authorization","Bearer "+p.getString("token",""));
+        Profiles.secure(c,conn);
+        conn.setRequestProperty("Authorization","Bearer "+Profiles.token(c));
         if(!path.equals("status"))conn.setRequestMethod("POST");
         try(BufferedReader r=new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
             return new JSONObject(r.readLine());
         } finally {conn.disconnect();}
     }
     static String command(Context c,String action) {
+        if(Auto.paused(c))return "Innesto in pausa";
         if(c.getSystemService(KeyguardManager.class).isDeviceLocked())return "Sblocca il telefono";
         try {
             if(action.equals("lock")) {api(c,"lock");return "Blocco richiesto";}

@@ -26,7 +26,13 @@ class Live {
         dialog=new Dialog(app,android.R.style.Theme_Material_NoActionBar);
     }
 
+    String monitor="";
     void open() {
+        if(app.monitors.length<2){show();return;}
+        new AlertDialog.Builder(app).setTitle("Monitor da controllare")
+            .setItems(app.monitors,(d,i)->{monitor=app.monitors[i];show();}).show();
+    }
+    void show() {
         app.previewDialog=dialog;
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -99,6 +105,7 @@ class Live {
         String error="Desktop non disponibile";
         try {
             stream=app.connection("/live");
+            if(!monitor.isEmpty())stream.setRequestProperty("X-Monitor",monitor);
             int code=stream.getResponseCode();
             if(code==423) error="PC bloccato";
             if(code!=200) return;
@@ -116,7 +123,7 @@ class Live {
                     app.runOnUiThread(()->{
                         if(!closed && key!=null) {
                             screen.setImageBitmap(bitmap);
-                            title.setText("Live · Trascina sul video per muovere il puntatore");
+                            title.setText(monitor+" · Trascina sul video per muovere il puntatore");
                         }
                         pending=false;
                     });

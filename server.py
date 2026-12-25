@@ -16,6 +16,9 @@ import soundbridge
 import desktop
 import proximity
 import pcstate
+import access
+import time
+camera = (0,b'')
 from gi.repository import GLib
 
 CONFIG = Path.home() / '.config/innesto'
@@ -71,8 +74,8 @@ class API(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def authorized(self):
-        return hmac.compare_digest(self.headers.get('Authorization', '').encode(),
-                                   b'Bearer ' + self.server.token)
+        return access.allowed(self.headers.get('Authorization','').encode(),
+                              self.server.token,self.path,self.command)
 
     def do_GET(self):
         if not self.authorized():
@@ -81,11 +84,25 @@ class API(BaseHTTPRequestHandler):
             if self.path == '/proximity':
                 watch = proximity.watch
                 return self.reply({'state':watch.state if watch else 'off'})
+            if self.path == '/camera':
+                stamp,data=camera
+                if time.monotonic()-stamp>2 or not data:
+                    return self.reply({},404)
+                self.send_response(200)
+                self.send_header('Content-Type','image/jpeg')
+                self.send_header('Cache-Control','no-store')
+                self.send_header('Content-Length',str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if self.path == '/live':
                 if not capture_lock.acquire(False):
                     return self.reply({},429)
                 try:
-                    return desktop.live(self,locked)
+                    connector=self.headers.get('X-Monitor','')
+                    if connector and connector not in (pcstate.monitors() or []):
+                        return self.reply({},404)
+                    return desktop.live(self,locked,connector)
                 finally:
                     capture_lock.release()
             if self.path == '/audio/status':
@@ -121,12 +138,20 @@ class API(BaseHTTPRequestHandler):
                                        'GetActive', dest='org.gnome.ScreenSaver')
                 if self.headers.get('X-Innesto-Compact')=='1':
                     return self.reply(dict(screen_active=mode==0,screensaver=active))
-                return self.reply(pcstate.snapshot(mode,active))
+                status=pcstate.snapshot(mode,active)
+                if not hmac.compare_digest(self.headers.get('Authorization','').encode(),b'Bearer '+self.server.token):
+                    for key in ('open_apps','bluetooth_receiver','audio_apps','monitors'):
+                        status.pop(key,None)
+                    status['shared']=True
+                return self.reply(status)
             self.reply({}, 404)
+        except (BrokenPipeError,ConnectionResetError):
+            return
         except Exception:
             self.reply({}, 503)
 
     def do_POST(self):
+        global camera
         if not self.authorized():
             return self.reply({}, 401)
         actions = {'/lock': 'lock', '/screen/on': 'on', '/screen/off': 'off'}
@@ -136,6 +161,18 @@ class API(BaseHTTPRequestHandler):
                 import uuid
                 value = self.headers.get('X-Beacon')
                 proximity.set_watch(str(uuid.UUID(value)) if value else None)
+                return self.reply({'ok':True})
+            if self.path in ('/unlock','/camera'):
+                size=int(self.headers.get('Content-Length','0'))
+                if size<1 or size>(1024 if self.path=='/unlock' else 700000):
+                    return self.reply({},400)
+                body=self.rfile.read(size)
+                if self.path=='/unlock':
+                    success=access.unlock(body.decode())
+                    return self.reply({'ok':success},200 if success else 403)
+                if not body.startswith(b'\xff\xd8') or not body.endswith(b'\xff\xd9'):
+                    return self.reply({},400)
+                camera=(time.monotonic(),body)
                 return self.reply({'ok':True})
             if self.path in ('/media/toggle','/media/next','/media/previous'):
                 ok = pcstate.control(self.path.split('/')[-1])
@@ -191,6 +228,7 @@ if __name__ == '__main__':
         Path('token').write_text(secrets.token_hex(32))
     server = Server((os.environ['INNESTO_IP'], 8743), API)
     server.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.context.minimum_version=ssl.TLSVersion.TLSv1_3
     server.context.load_cert_chain('cert.pem', 'key.pem')
     server.token = Path('token').read_bytes().strip()
     if len(server.token) < 32:
