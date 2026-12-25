@@ -15,7 +15,69 @@ import org.json.*;
 
 public class Main extends Activity {
     LinearLayout root, devices;
-    TextView state;
+    TextView state,summary,nearby;
+    JSONObject receiver;
+    LinearLayout mediaBar;
+    final java.util.Set<String> computers=new java.util.TreeSet<>();
+    android.net.nsd.NsdManager.DiscoveryListener discovery;
+    void discover() {
+        android.net.nsd.NsdManager manager=getSystemService(android.net.nsd.NsdManager.class);
+        computers.clear();
+        nearby.setText("Ricerca nella rete locale…");
+        discovery=new android.net.nsd.NsdManager.DiscoveryListener(){
+            void update(android.net.nsd.NsdServiceInfo s,boolean add){
+                runOnUiThread(()->{
+                    if(discovery!=this)return;
+                    if(add)computers.add(s.getServiceName());else computers.remove(s.getServiceName());
+                    nearby.setText(computers.isEmpty()?"Nessun PC rilevato":"In rete · "+String.join(", ",computers));
+                });
+            }
+            public void onServiceFound(android.net.nsd.NsdServiceInfo s){update(s,true);}
+            public void onServiceLost(android.net.nsd.NsdServiceInfo s){update(s,false);}
+            public void onDiscoveryStarted(String t){}
+            public void onDiscoveryStopped(String t){}
+            public void onStartDiscoveryFailed(String t,int e){runOnUiThread(()->nearby.setText("Ricerca non disponibile"));}
+            public void onStopDiscoveryFailed(String t,int e){}
+        };
+        try {manager.discoverServices("_innesto._tcp",1,discovery);}
+        catch(Exception e){nearby.setText("Ricerca non disponibile");}
+    }
+    void pairAudio() {
+        try {
+            if(receiver==null)throw new IllegalStateException();
+            BluetoothAdapter adapter=getSystemService(BluetoothManager.class).getAdapter();
+            if(adapter==null || !adapter.isEnabled())throw new IllegalStateException();
+            BluetoothDevice pc=adapter.getRemoteDevice(receiver.getString("address"));
+            if(pc.getBondState()==BluetoothDevice.BOND_BONDED) {
+                startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+                return;
+            }
+            new AlertDialog.Builder(this).setTitle("Usa "+receiver.getString("name")+" come uscita audio?")
+                .setMessage("Conferma il codice Bluetooth sui due dispositivi. Poi scegli il PC tra le uscite multimediali di Android.")
+                .setPositiveButton("Associa",(dialog,which)->{
+                    if(!pc.createBond()) Toast.makeText(this,"Associazione non avviata",Toast.LENGTH_LONG).show();
+                }).setNegativeButton("Annulla",null).show();
+        } catch(Exception e){Toast.makeText(this,"Controlla Bluetooth e connessione al PC",Toast.LENGTH_LONG).show();}
+    }
+    String list(JSONObject o,String key){
+        JSONArray a=o.optJSONArray(key);
+        if(a==null)return "non disponibile";
+        java.util.List<String> values=new java.util.ArrayList<>();
+        for(int i=0;i<a.length();i++)values.add(a.optString(i));
+        return values.isEmpty()?"—":String.join(", ",values);
+    }
+    void showStatus(JSONObject pc){
+        receiver=pc.optJSONObject("bluetooth_receiver");
+        state.setText(pc.optString("hostname","PC")+"  ·  "+(pc.isNull("locked")?"Online":
+            pc.optBoolean("locked")?"Bloccato":"Sbloccato")+"  ·  Schermo "+(pc.optBoolean("screen_active")?"acceso":"spento"));
+        JSONObject track=pc.optJSONObject("now_playing"),output=pc.optJSONObject("audio_output");
+        String playing=track==null?"Flussi audio · "+list(pc,"audio_apps"):
+            "In riproduzione · "+track.optString("title",track.optString("player"))+" · "+list(track,"artist");
+        summary.setText("App aperte · "+list(pc,"open_apps")+"\n"+playing+
+            (output==null?"":"\nVolume · "+(output.optBoolean("muted")?"Muto":output.optInt("volume_percent")+"%"))+
+            "\nCPU "+pc.optDouble("cpu_percent")+"%    RAM "+pc.optDouble("ram_percent")+"%    Attivo da "+pc.optLong("uptime_s")/60+" min");
+        mediaBar.setVisibility(pc.optJSONArray("players")!=null && pc.optJSONArray("players").length()>0?View.VISIBLE:View.GONE);
+    }
     String url, token;
     ExecutorService worker = Executors.newSingleThreadExecutor();
 
@@ -165,7 +227,19 @@ public class Main extends Activity {
         }
         tabs.getChildAt(0).performClick();
         root=pages[0];
-        label("Sessione",20,Color.WHITE);
+        summary=label("Lettura stato…",15,0xffd5e8e4);
+        summary.setLineSpacing(dp(4),1);
+        summary.setOnClickListener(v->request(""));
+        mediaBar=new LinearLayout(this);
+        root.addView(mediaBar);
+        mediaBar.setVisibility(View.GONE);
+        String[] commands={"previous","toggle","next"};
+        for(int i=0;i<3;i++){
+            int n=i;
+            button(mediaBar,new String[]{"⏮","▶ / Ⅱ","⏭"}[i],()->request("/media/"+commands[n]));
+            mediaBar.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0,dp(50),1));
+            mediaBar.getChildAt(i).setContentDescription(new String[]{"Precedente","Riproduci o metti in pausa","Successivo"}[i]);
+        }
         button(root,"Blocca PC",() -> new AlertDialog.Builder(this).setMessage("Bloccare il PC?")
             .setPositiveButton("Blocca",(d,i) -> request("/lock")).setNegativeButton("Annulla",null).show());
         button(root,"Spegni schermo",() -> request("/screen/off"));
@@ -181,6 +255,8 @@ public class Main extends Activity {
             requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 1);
         button(root,"Aggiorna",() -> request(""));
         root=pages[1];
+        label("Dal telefono al PC",20,Color.WHITE);
+        button(root,"Uscita audio Bluetooth del PC",this::pairAudio);
         label("Audio automatico",24,Color.WHITE);
         label("Quando il PC riproduce audio, prova il Bluetooth diretto. Se non riesce, usa il Wi-Fi. Il microfono è facoltativo e riduce la qualità audio.",15,0xffb5c8ca);
         CheckBox mic = new CheckBox(this);
@@ -218,6 +294,7 @@ public class Main extends Activity {
         button(root,"Microfono del telefono → PC",() -> startBridge(null,true,true));
         button(root,"Ferma audio e microfono",() -> Auto.stop(this));
         root=pages[2];
+        nearby=label("Ricerca nella rete locale…",16,0xff8ce6cb);
         label("Accesso diretto",22,Color.WHITE);
         label("Usa il widget dalla Home. Per i comandi singoli scegli i riquadri da aggiungere al pannello rapido.",15,0xffb5c8ca);
         android.appwidget.AppWidgetManager widgets=android.appwidget.AppWidgetManager.getInstance(this);
@@ -277,7 +354,47 @@ public class Main extends Activity {
             .putExtra("voice",voice).putExtra("force",force));
         Toast.makeText(this,"Stato audio nella notifica Innesto",Toast.LENGTH_SHORT).show();
     }
-    protected void onResume() { super.onResume(); request(""); }
+    protected void onStart(){super.onStart();discover();}
+    protected void onStop(){
+        try{getSystemService(android.net.nsd.NsdManager.class).stopServiceDiscovery(discovery);}
+        catch(Exception ignored){}
+        discovery=null;
+        super.onStop();
+    }
+    final Handler refreshHandler=new Handler(Looper.getMainLooper());
+    final Runnable refreshStatus=new Runnable(){
+        public void run(){
+            if(!hasWindowFocus() || !summary.isShown() || busy) {
+                refreshHandler.postDelayed(this,5000);
+                return;
+            }
+            worker.execute(()->{
+                JSONObject result=null;
+                try {result=api("/status",false);}catch(Exception ignored){}
+                JSONObject updated=result;
+                runOnUiThread(()->{
+                    if(isDestroyed() || !resumed)return;
+                    if(updated!=null)showStatus(updated);
+                    else offline();
+                    refreshHandler.removeCallbacks(this);
+                    refreshHandler.postDelayed(this,5000);
+                });
+            });
+        }
+    };
+    boolean resumed;
+    void offline(){
+        state.setText("PC non raggiungibile · Tocca per riprovare");
+        summary.setText("Stato non disponibile");
+        receiver=null;
+        mediaBar.setVisibility(View.GONE);
+    }
+    protected void onResume() {
+        super.onResume();
+        resumed=true;
+        request("");
+        refreshHandler.postDelayed(refreshStatus,5000);
+    }
     protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
 
     Dialog previewDialog;
@@ -336,6 +453,8 @@ public class Main extends Activity {
         refresh.run();
     }
     protected void onPause() {
+        resumed=false;
+        refreshHandler.removeCallbacks(refreshStatus);
         if (previewDialog != null) previewDialog.dismiss();
         super.onPause();
     }
@@ -364,7 +483,7 @@ public class Main extends Activity {
                 JSONObject bt = api("/bluetooth",false);
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
-                    state.setText("Online   ·   Schermo "+(pc.optBoolean("screen_active")?"acceso":"spento"));
+                    showStatus(pc);
                     devices.removeAllViews();
                     java.util.Iterator<String> keys = bt.keys();
                     while(keys.hasNext()) {
@@ -394,7 +513,10 @@ public class Main extends Activity {
 
                 });
             } catch(Exception e) {
-                runOnUiThread(() -> state.setText("Richiesta fallita · "+e.getClass().getSimpleName()));
+                runOnUiThread(()->{
+                    if(path.isEmpty())offline();
+                    else Toast.makeText(this,"Comando non disponibile",Toast.LENGTH_SHORT).show();
+                });
             }
         });
     }

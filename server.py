@@ -15,6 +15,7 @@ import innesto
 import soundbridge
 import desktop
 import proximity
+import pcstate
 from gi.repository import GLib
 
 CONFIG = Path.home() / '.config/innesto'
@@ -118,7 +119,9 @@ class API(BaseHTTPRequestHandler):
                     'org.freedesktop.DBus.Properties', 'Get', '(ss)', (name, 'PowerSaveMode'), name)
                 active, = innesto.call('/org/gnome/ScreenSaver', 'org.gnome.ScreenSaver',
                                        'GetActive', dest='org.gnome.ScreenSaver')
-                return self.reply(dict(screen_active=mode == 0, screensaver=active))
+                if self.headers.get('X-Innesto-Compact')=='1':
+                    return self.reply(dict(screen_active=mode==0,screensaver=active))
+                return self.reply(pcstate.snapshot(mode,active))
             self.reply({}, 404)
         except Exception:
             self.reply({}, 503)
@@ -134,6 +137,9 @@ class API(BaseHTTPRequestHandler):
                 value = self.headers.get('X-Beacon')
                 proximity.set_watch(str(uuid.UUID(value)) if value else None)
                 return self.reply({'ok':True})
+            if self.path in ('/media/toggle','/media/next','/media/previous'):
+                ok = pcstate.control(self.path.split('/')[-1])
+                return self.reply({'ok':ok},200 if ok else 404)
             if self.path == '/input':
                 size = int(self.headers.get('Content-Length','0'))
                 if not 0 < size <= 2048:

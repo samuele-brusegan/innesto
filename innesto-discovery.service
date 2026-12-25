@@ -1,0 +1,13 @@
+[Unit]
+Description=Innesto LAN discovery
+PartOf=innesto.service
+After=innesto.service
+
+[Service]
+EnvironmentFile=%h/.config/innesto/network
+ExecStart=/usr/bin/avahi-publish-service %H _innesto._tcp 8743 ipv4=${INNESTO_IP}
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=innesto.service

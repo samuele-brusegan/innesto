@@ -46,6 +46,7 @@ public class Panel extends AppWidgetProvider {
         conn.setReadTimeout(2000);
         conn.setInstanceFollowRedirects(false);
         conn.setUseCaches(false);
+        conn.setRequestProperty("X-Innesto-Compact","1");
         conn.setRequestProperty("Authorization","Bearer "+p.getString("token",""));
         if(!path.equals("status"))conn.setRequestMethod("POST");
         try(BufferedReader r=new BufferedReader(new InputStreamReader(conn.getInputStream()))) {

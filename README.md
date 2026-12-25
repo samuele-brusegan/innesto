@@ -36,6 +36,20 @@ Altri POST disponibili su /lock, /screen/off, /bluetooth/MAC/connect e /bluetoot
 
 Il token concede tutti i comandi. Custodiscilo come una password. Per revocarlo arresta il servizio, elimina ~/.config/innesto/token e riavvia il servizio. Per disattivare l'API usa systemctl --user disable --now innesto.service. Non inoltrare la porta dal router.
 
+## Stato e multimedialità
+
+`innesto_api GET status` restituisce un oggetto JSON. Richiede python3-psutil e gir1.2-atspi-2.0. Il token dà accesso anche ai metadati a PC bloccato. La schermata PC aggiorna lo stato ogni cinque secondi quando visibile.
+
+- `locked` da logind, `screen_off` e `screen_active` da Mutter, `screensaver` da GNOME.
+- `open_apps` elenca le applicazioni con elementi di primo livello visibili ad AT-SPI. Può includere processi ausiliari o omettere applicazioni prive di accessibilità.
+- `now_playing` contiene player, stato, titolo, artisti, album e durata in secondi se pubblicati via MPRIS. `players` include anche i lettori in pausa. `audio_apps` indica flussi aperti e non silenziati, anche senza metadati.
+- `audio_output`, `bluetooth_receiver`, `relay`, `hostname`, `idle_s`, `uptime_s`, `cpu_percent`, `ram_percent`, `battery_percent`, `charging`. Valori non disponibili sono null.
+- POST /media/toggle, /media/previous e /media/next agiscono sul primo lettore in riproduzione, altrimenti sul primo disponibile.
+
+Per pubblicare il PC con Avahi installa avahi-utils e avvia `systemctl --user enable --now "$PWD/innesto-discovery.service"`. La scheda Automazioni mostra i nomi scoperti via mDNS. La connessione usa solo il PC configurato con certificato e token.
+
+Per usare il PC tra le uscite Android scegli Audio → Uscita audio Bluetooth del PC e conferma il codice su entrambi i dispositivi. Richiede il profilo ricevitore A2DP del PC. Se già associato, selezionalo nel pannello audio Android. Per esportare i lettori AVRCP a GNOME installa mpris-export.conf in ~/.config/systemd/user/mpris-proxy.service.d/innesto.conf ed esegui systemctl --user daemon-reload e systemctl --user restart mpris-proxy.
+
 ## Uso quotidiano senza aprire l'app
 
 - In **Automazioni** aggiungi alla Home il widget con blocco PC, accensione o spegnimento del monitor e accesso diretto al desktop live. Tocca l'intestazione per aggiornare lo stato. Il launcher richiede conferma.
