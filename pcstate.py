@@ -60,6 +60,13 @@ def applications():
                                               stderr=subprocess.DEVNULL))
 
 
+@functools.lru_cache(maxsize=8)
+def icons(names):
+    return json.loads(subprocess.check_output(
+        [sys.executable,os.path.join(os.path.dirname(__file__),'icons.py')],
+        input=json.dumps(names).encode(),timeout=4))
+
+
 @optional
 def output():
     default = soundbridge.pulse('get-default-sink')

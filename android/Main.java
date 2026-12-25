@@ -48,7 +48,171 @@ public class Main extends Activity {
         for(int i=0;i<a.length();i++)values.add(a.optString(i));
         return values.isEmpty()?"—":String.join(", ",values);
     }
+    LinearLayout switches,audioPanel;
+    String lastSwitches="",selectedAudio;
+    boolean quickPending;
+    final java.util.Map<String,Bitmap> icons=new java.util.concurrent.ConcurrentHashMap<>();
+    String loadedApps="";
+
+    JSONObject statusWithIcons() throws Exception {
+        JSONObject pc=api("/status",false);
+        JSONArray apps=pc.optJSONArray("open_apps");
+        if(apps!=null && !apps.toString().equals(loadedApps)){
+            try{
+                JSONObject images=api("/app-icons",false);
+                icons.clear();
+                for(int i=0;i<apps.length();i++){
+                    String name=apps.optString(i);
+                    if(!images.has(name))continue;
+                    byte[] data=android.util.Base64.decode(images.getString(name),0);
+                    Bitmap bitmap=BitmapFactory.decodeByteArray(data,0,data.length);
+                    if(bitmap!=null)icons.put(name,bitmap);
+                }
+                loadedApps=apps.toString();
+            }catch(Exception unavailable){loadedApps=apps.toString();}
+        }
+        return pc;
+    }
+    void appendApps(android.text.SpannableStringBuilder info,JSONArray apps){
+        for(int i=0;i<apps.length();i++){
+            String name=apps.optString(i);
+            if(i>0)info.append("    ");
+            int start=info.length();
+            info.append("\ufffc\u00a0").append(name);
+            Bitmap icon=icons.get(name);
+            android.graphics.drawable.Drawable drawable=icon==null?getDrawable(R.drawable.grid):
+                new android.graphics.drawable.BitmapDrawable(getResources(),icon);
+            drawable.setBounds(0,0,dp(20),dp(20));
+            info.setSpan(new android.text.style.ImageSpan(drawable,android.text.style.ImageSpan.ALIGN_BOTTOM),
+                start,start+1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+
+    void updateSwitches(JSONObject pc){
+        boolean locked=pc.optBoolean("locked"),on=pc.optBoolean("screen_active");
+        boolean session=!pc.isNull("locked") && !(locked && pc.optBoolean("portable"));
+        boolean screen=!pc.isNull("screen_active");
+        String signature=locked+"/"+on+"/"+session+"/"+screen+"/"+pc.optBoolean("shared");
+        if(!signature.equals(lastSwitches)){
+            lastSwitches=signature;
+            switches.removeAllViews();
+            if(pc.optBoolean("shared"))return;
+            if(session){
+                if(locked)action(switches,R.drawable.unlock,"Sblocca il PC","Usa la password del PC o la biometria del telefono.",()->new Unlock(this).open());
+                else action(switches,R.drawable.lock,"Blocca il PC","Proteggi la sessione senza chiudere le app.",this::confirmLock);
+            }
+            if(screen)action(switches,on?R.drawable.moon:R.drawable.sun,
+                on?"Spegni i monitor":"Riaccendi i monitor",
+                on?"Il PC resta attivo. Lo stato di blocco non cambia.":"Se il PC è bloccato, rimane bloccato.",
+                ()->request(on?"/screen/off":"/screen/on"));
+        }
+        if(quickPending && !pc.optBoolean("shared")){
+            quickPending=false;
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            java.util.ArrayList<Runnable> jobs=new java.util.ArrayList<>();
+            if(session){labels.add(locked?"Sblocca PC":"Blocca PC");jobs.add(locked?()->new Unlock(this).open():this::confirmLock);}
+            if(screen){labels.add(on?"Spegni monitor":"Riaccendi monitor");jobs.add(()->request(on?"/screen/off":"/screen/on"));}
+            labels.add("Desktop live");jobs.add(()->new Live(this).open());
+            labels.add("Ferma audio");jobs.add(()->Auto.stop(this));
+            new AlertDialog.Builder(this).setTitle("Innesto").setItems(labels.toArray(new String[0]),
+                (dialog,i)->jobs.get(i).run()).show();
+        }
+    }
+    void confirmLock(){
+        new AlertDialog.Builder(this).setMessage("Bloccare il PC?")
+            .setPositiveButton("Blocca",(d,i)->request("/lock")).setNegativeButton("Annulla",null).show();
+    }
+
+    void populateAudio(){
+        audioPanel.removeAllViews();
+        java.util.Map<String,BluetoothDevice> devices=new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        if(checkSelfPermission("android.permission.BLUETOOTH_CONNECT")==0 && Build.VERSION.SDK_INT>=37){
+            BluetoothAdapter adapter=getSystemService(BluetoothManager.class).getAdapter();
+            if(adapter!=null && adapter.isEnabled()){
+                java.util.Set<String> allowed=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                allowed.addAll(getSystemService(CompanionDeviceManager.class).getAssociations());
+                for(BluetoothDevice d:adapter.getBondedDevices()){
+                    if(!allowed.contains(d.getAddress()))continue;
+                    BluetoothClass cls=d.getBluetoothClass();
+                    if(cls!=null && cls.getMajorDeviceClass()==BluetoothClass.Device.Major.AUDIO_VIDEO)
+                        devices.put((d.getName()==null?"Bluetooth":d.getName())+" · "+d.getAddress(),d);
+                }
+            }
+        }
+        if(devices.isEmpty()){
+            action(audioPanel,R.drawable.refresh,"Cerca dispositivi audio","Attiva Bluetooth e verifica le autorizzazioni di Innesto.",this::populateAudio);
+            return;
+        }
+        SharedPreferences p=getPreferences(0);
+        String chosen=selectedAudio==null?p.getString("audioSelection",p.getString("favorite","")):selectedAudio;
+        BluetoothDevice device=devices.values().iterator().next();
+        for(BluetoothDevice d:devices.values())if(d.getAddress().equals(chosen))device=d;
+        renderAudio(devices,device);
+    }
+    void renderAudio(java.util.Map<String,BluetoothDevice> devices,BluetoothDevice device){
+        audioPanel.removeAllViews();
+        SharedPreferences p=getPreferences(0);
+        String id=device.getAddress();
+        selectedAudio=id;
+        action(audioPanel,R.drawable.audio,device.getName()==null?id:device.getName(),
+            id+"\nCambia dispositivo · "+devices.size()+" disponibili",()->{
+                LinearLayout panel=new LinearLayout(this);
+                panel.setOrientation(1);
+                panel.setPadding(dp(16),dp(8),dp(16),0);
+                EditText search=new EditText(this);
+                search.setHint("Cerca nome o indirizzo");
+                search.setSingleLine();
+                panel.addView(search);
+                ListView list=new ListView(this);
+                final ArrayAdapter<String> rows=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,
+                    new java.util.ArrayList<>(devices.keySet()));
+                list.setAdapter(rows);
+                panel.addView(list,-1,dp(Math.min(5,rows.getCount())*58));
+                TextView empty=new TextView(this);empty.setText("Nessun dispositivo trovato");panel.addView(empty);
+                list.setEmptyView(empty);
+                search.addTextChangedListener(new android.text.TextWatcher(){
+                    public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+                    public void onTextChanged(CharSequence s,int a,int b,int c){
+                        String query=s.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                        rows.setNotifyOnChange(false);
+                        rows.clear();
+                        for(String key:devices.keySet())
+                            if(key.toLowerCase(java.util.Locale.ROOT).contains(query))rows.add(key);
+                        rows.notifyDataSetChanged();
+                        list.getLayoutParams().height=dp(Math.min(5,rows.getCount())*58);
+                        list.requestLayout();
+                    }
+                    public void afterTextChanged(android.text.Editable s){}
+                });
+                final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Dispositivi audio").setView(panel)
+                    .setNegativeButton("Chiudi",null).show();
+                dialog.getWindow().setBackgroundDrawable(card(0xff162f30));
+                list.setOnItemClickListener((v,row,index,key)->{
+                    BluetoothDevice next=devices.get(rows.getItem(index));
+                    p.edit().putString("audioSelection",next.getAddress()).apply();
+                    dialog.dismiss();renderAudio(devices,next);
+                });
+            });
+        CheckBox multi=new CheckBox(this),resume=new CheckBox(this),mic=new CheckBox(this);
+        multi.setText("Multipoint · Mantieni entrambi i collegamenti");
+        multi.setChecked(p.getBoolean("multi_"+id,false));
+        multi.setOnCheckedChangeListener((b,on)->p.edit().putBoolean("multi_"+id,on).apply());
+        audioPanel.addView(multi);
+        resume.setText("Avvia Auto al riavvio e alla connessione");
+        resume.setChecked(p.getBoolean("resumeAudio",false) && id.equals(p.getString("favorite","")));
+        resume.setOnCheckedChangeListener((b,on)->{
+            p.edit().putString("favorite",id).putBoolean("resumeAudio",on).apply();
+            if(on)startBridge(device,false,false);else Auto.stop(this);
+        });
+        audioPanel.addView(resume);
+        mic.setText("Includi il microfono via Wi-Fi (qualità voce)");
+        audioPanel.addView(mic);
+        action(audioPanel,R.drawable.audio,"Avvia Auto","Prova il Bluetooth diretto e passa al Wi-Fi se il PC è fuori portata.",()->startBridge(device,mic.isChecked(),false));
+        action(audioPanel,R.drawable.wifi,"Usa il Wi-Fi","Il telefono rimane collegato e riceve l’audio del PC fino allo stop.",()->startBridge(device,mic.isChecked(),true));
+    }
+
     void showStatus(JSONObject pc){
+        updateSwitches(pc);
         receiver=pc.optJSONObject("bluetooth_receiver");
         JSONArray displays=pc.optJSONArray("monitors");
         monitors=new String[displays==null?0:displays.length()];
@@ -65,7 +229,9 @@ public class Main extends Activity {
         for(int i=0;i<parts.length;i++){
             if(i>0)info.append(i%2==0?"\n\n":"\n");
             int start=info.length();
-            info.append(parts[i]);
+            JSONArray apps=pc.optJSONArray("open_apps");
+            if(i==1 && apps!=null && apps.length()>0)appendApps(info,apps);
+            else info.append(parts[i]);
             if(i%2==0){
                 info.setSpan(new android.text.style.ForegroundColorSpan(0xff83e8ca),start,info.length(),0);
                 info.setSpan(new android.text.style.RelativeSizeSpan(.78f),start,info.length(),0);
@@ -292,11 +458,9 @@ public class Main extends Activity {
             control.setLayoutParams(new LinearLayout.LayoutParams(0,dp(60),1));
             mediaBar.getChildAt(i).setContentDescription(new String[]{"Precedente","Riproduci o metti in pausa","Successivo"}[i]);
         }
-        action(root,R.drawable.lock,"Blocca il PC","Richiede lo sblocco per tornare alla sessione.",() -> new AlertDialog.Builder(this).setMessage("Bloccare il PC?")
-            .setPositiveButton("Blocca",(d,i) -> request("/lock")).setNegativeButton("Annulla",null).show());
-        action(root,R.drawable.lock,"Sblocca il PC","Password della sessione Linux o biometria forte del telefono.",()->new Unlock(this).open());
-        action(root,R.drawable.moon,"Spegni i monitor","Il PC resta attivo e la sessione resta aperta.",() -> request("/screen/off"));
-        action(root,R.drawable.sun,"Riaccendi i monitor","Se il PC è bloccato, rimane bloccato.",() -> request("/screen/on"));
+        switches=new LinearLayout(this);
+        switches.setOrientation(1);
+        root.addView(switches);
         action(root,R.drawable.photo,"Guarda un’istantanea","Mostra tutti i monitor. Aggiorna quando vuoi.",this::showPreview);
         action(root,R.drawable.live,"Controlla il desktop","Video in diretta, touchpad e tastiera sul telefono.",() -> new Live(this).open());
         action(root,R.drawable.photo,"Videocamera per il PC","Trasmette solo mentre questa finestra è aperta. Avvia il ricevitore Innesto Camera sul PC.",()->new CameraFeed(this).open());
@@ -312,49 +476,10 @@ public class Main extends Activity {
         label("Dal telefono al PC",20,Color.WHITE);
         action(root,R.drawable.bt,"Ascolta il telefono sul PC","Associa il PC via Bluetooth, poi sceglilo come uscita audio Android.",this::pairAudio);
         label("Audio automatico",24,Color.WHITE);
-        label("Auto prova prima il Bluetooth e passa al Wi-Fi se il PC è fuori portata.",15,0xffb5c8ca);
-        CheckBox mic = new CheckBox(this);
-        mic.setText("Usa anche il microfono delle cuffie via Wi-Fi (qualità voce)");
-        root.addView(mic);
-        int headsetStart=root.getChildCount();
-        for (String id : getSystemService(CompanionDeviceManager.class).getAssociations()) {
-            BluetoothDevice device = authorized(id.toUpperCase(java.util.Locale.ROOT));
-            if (device == null || device.getBluetoothClass() == null) continue;
-            int type = device.getBluetoothClass().getDeviceClass();
-            if(device.getBluetoothClass().getMajorDeviceClass()!=BluetoothClass.Device.Major.AUDIO_VIDEO)continue;
-            String multiKey="multi_"+device.getAddress();
-            CheckBox multi=new CheckBox(this);
-            multi.setText("Multipoint · "+device.getName()+" — mantieni entrambi i collegamenti");
-            multi.setChecked(prefs.getBoolean(multiKey,false));
-            multi.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean(multiKey,on).apply());
-            root.addView(multi);
-            CheckBox resume=new CheckBox(this);
-            resume.setTag("resume");
-            resume.setText("Avvia Auto al riavvio e alla connessione · "+device.getName());
-            resume.setChecked(prefs.getBoolean("resumeAudio",false) &&
-                device.getAddress().equals(prefs.getString("favorite","")));
-            resume.setOnCheckedChangeListener((box,checked)->{
-                if(checked) {
-                    for(int j=0;j<pages[1].getChildCount();j++){
-                        View other=pages[1].getChildAt(j);
-                        if(other instanceof CheckBox && other!=box && "resume".equals(other.getTag()))
-                            ((CheckBox)other).setChecked(false);
-                    }
-                    prefs.edit().putString("favorite",device.getAddress()).putBoolean("resumeAudio",true).apply();
-                    startBridge(device,false,false);
-                } else {
-                    prefs.edit().putBoolean("resumeAudio",false).apply();
-                    Auto.stop(this);
-                }
-            });
-            root.addView(resume);
-            action(root,R.drawable.audio,"Auto · "+device.getName(),"Quando il PC riproduce audio, sposta le cuffie sul PC. Dopo 12 s di pausa tornano al telefono.",() -> startBridge(device,mic.isChecked(),false));
-            action(root,R.drawable.wifi,"Via Wi-Fi · "+device.getName(),"Le cuffie restano sul telefono, che riceve l’audio del PC fino allo stop.",() -> startBridge(device,mic.isChecked(),true));
-        }
-        if(root.getChildCount()==headsetStart){
-            mic.setVisibility(View.GONE);
-            label("Nessuna cuffia disponibile. Attiva il Bluetooth e verifica che le cuffie siano associate a Innesto.",14,0xffb5c8ca);
-        }
+        audioPanel=new LinearLayout(this);
+        audioPanel.setOrientation(1);
+        root.addView(audioPanel);
+        populateAudio();
         label("Microfono",20,Color.WHITE);
         action(root,R.drawable.mic,"Usa il telefono come microfono","Sul PC scegli InnestoMic come ingresso. Sostituisce il relay in corso.",() -> startBridge(null,true,true));
         action(root,R.drawable.stop,"Ferma audio e microfono","Interrompe il collegamento e sospende Auto fino al prossimo avvio.",() -> Auto.stop(this));
@@ -408,15 +533,7 @@ public class Main extends Activity {
             getSystemService(StatusBarManager.class).requestAddTileService(
                 new ComponentName(this,Quick.class),"Innesto",android.graphics.drawable.Icon.createWithResource(this,
                     android.R.drawable.ic_menu_view),getMainExecutor(),result -> {}));
-        if("it.brusegan.innesto.QUICK".equals(getIntent().getAction())) {
-            new AlertDialog.Builder(this).setTitle("Innesto").setItems(
-                new String[]{"Blocca PC","Spegni schermo","Accendi schermo","Desktop live","Ferma audio"},
-                (dlg,i) -> {
-                    if(i==3) new Live(this).open();
-                    else if(i==4) Auto.stop(this);
-                    else request(new String[]{"/lock","/screen/off","/screen/on"}[i]);
-                }).show();
-        }
+        quickPending="it.brusegan.innesto.QUICK".equals(getIntent().getAction());
     }
     void startBridge(BluetoothDevice d, boolean voice, boolean force) {
         if(Auto.paused(this)){offline();return;}
@@ -457,7 +574,7 @@ public class Main extends Activity {
             }
             worker.execute(()->{
                 JSONObject result=null;
-                try {result=api("/status",false);}catch(Exception ignored){}
+                try {result=statusWithIcons();}catch(Exception ignored){}
                 JSONObject updated=result;
                 runOnUiThread(()->{
                     if(isDestroyed() || !resumed)return;
@@ -471,6 +588,8 @@ public class Main extends Activity {
     };
     boolean resumed;
     void offline(){
+        lastSwitches="";
+        switches.removeAllViews();
         state.setText(Auto.paused(this)?"In pausa fino alle "+android.text.format.DateFormat.format("HH:mm",getPreferences(0).getLong("until",0))+" · Automazioni per riprendere":"PC non raggiungibile · Tocca per riprovare");
         summary.setText("Stato non disponibile");
         receiver=null;
@@ -568,7 +687,7 @@ public class Main extends Activity {
         worker.execute(() -> {
             try {
                 if (!path.isEmpty()) api(path,true);
-                JSONObject pc = api("/status",false);
+                JSONObject pc = statusWithIcons();
                 JSONObject devicesResult;
                 try {devicesResult=api("/bluetooth",false);}catch(Exception unavailable){devicesResult=new JSONObject();}
                 final JSONObject bt=devicesResult;

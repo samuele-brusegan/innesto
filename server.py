@@ -84,6 +84,8 @@ class API(BaseHTTPRequestHandler):
             if self.path == '/proximity':
                 watch = proximity.watch
                 return self.reply({'state':watch.state if watch else 'off'})
+            if self.path == '/app-icons':
+                return self.reply(pcstate.icons(tuple((pcstate.applications() or [])[:100])))
             if self.path == '/camera':
                 stamp,data=camera
                 if time.monotonic()-stamp>2 or not data:
