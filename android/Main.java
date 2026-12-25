@@ -282,15 +282,47 @@ public class Main extends Activity {
         b.setBackground(new android.graphics.drawable.InsetDrawable(background,dp(2),dp(3),dp(2),dp(3)));
         parent.addView(b, -1, dp(60));
     }
-    void paintTab(Button tab,boolean selected) {
+    void paintTab(LinearLayout tab,boolean selected) {
+        int foreground=selected?Color.WHITE:0xff9fbeba;
         android.graphics.drawable.GradientDrawable bg=card(selected?0xff16755d:0xff183432);
         android.graphics.drawable.Drawable ripple=new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x447fe1c0),bg,null);
         tab.setBackground(new android.graphics.drawable.InsetDrawable(ripple,dp(2),dp(3),dp(2),dp(3)));
-        tab.setTextColor(selected?Color.WHITE:0xff9fbeba);
-        tab.setTypeface(Typeface.DEFAULT,selected?Typeface.BOLD:Typeface.NORMAL);
-        for(android.graphics.drawable.Drawable icon:tab.getCompoundDrawables())
-            if(icon!=null)icon.setTint(selected?Color.WHITE:0xff9fbeba);
+        ((ImageView)tab.getChildAt(0)).setColorFilter(foreground);
+        TextView label=(TextView)tab.getChildAt(1);
+        label.setTextColor(foreground);
+        label.setTypeface(Typeface.DEFAULT,selected?Typeface.BOLD:Typeface.NORMAL);
+    }
+    LinearLayout navButton(LinearLayout parent,String name,int icon,Runnable run) {
+        LinearLayout tab=new LinearLayout(this);
+        tab.setOrientation(1);
+        tab.setGravity(Gravity.CENTER);
+        tab.setClickable(true);
+        tab.setFocusable(true);
+        tab.setContentDescription(name);
+        tab.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+            public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){
+                super.onInitializeAccessibilityNodeInfo(host,info);
+                info.setClassName(Button.class.getName());
+                info.setClickable(true);
+            }
+        });
+        ImageView image=new ImageView(this);
+        image.setImageResource(icon);
+        image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        tab.addView(image,new LinearLayout.LayoutParams(dp(21),dp(21)));
+        TextView label=new TextView(this);
+        label.setText(name);
+        label.setTextSize(12);
+        label.setGravity(Gravity.CENTER);
+        label.setSingleLine(true);
+        label.setIncludeFontPadding(false);
+        label.setPadding(0,dp(3),0,dp(1));
+        tab.addView(label);
+        paintTab(tab,false);
+        tab.setOnClickListener(v->run.run());
+        parent.addView(tab,new LinearLayout.LayoutParams(0,dp(64),1));
+        return tab;
     }
     void action(LinearLayout parent,int icon,String title,String hint,Runnable run) {
         Button b=new Button(this);
@@ -432,25 +464,20 @@ public class Main extends Activity {
         tabs.setBackgroundColor(0xff0c191b);
         LinearLayout[] pages=new LinearLayout[3];
         String[] names={"PC","Audio","Automazioni"};
+        int[] tabIcons={R.drawable.monitor,R.drawable.audio,R.drawable.bolt};
         for(int i=0;i<pages.length;i++){
             int index=i;
             pages[i]=new LinearLayout(this);
             pages[i].setOrientation(1);
             content.addView(pages[i]);
-            button(tabs,names[i],()->{
+            navButton(tabs,names[i],tabIcons[i],()->{
                 for(int j=0;j<pages.length;j++){
                     pages[j].setVisibility(j==index?View.VISIBLE:View.GONE);
-                    paintTab((Button)tabs.getChildAt(j),j==index);
+                    paintTab((LinearLayout)tabs.getChildAt(j),j==index);
                 }
                 scroll.scrollTo(0,0);
             });
-            Button tab=(Button)tabs.getChildAt(i);
-            tab.setTextSize(13);
-            tab.setCompoundDrawablesWithIntrinsicBounds(0,new int[]{R.drawable.monitor,R.drawable.audio,R.drawable.bolt}[i],0,0);
-            tab.setCompoundDrawablePadding(dp(3));
-            tab.setPadding(0,dp(11),0,dp(10));
-            tab.setLetterSpacing(0);
-            tab.setLayoutParams(new LinearLayout.LayoutParams(0,dp(68),i==2?1.55f:1));
+            tabs.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0,dp(64),i==2?1.55f:1));
         }
         window.addView(tabs,new LinearLayout.LayoutParams(-1,-2));
         tabs.getChildAt(0).performClick();
