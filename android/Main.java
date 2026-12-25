@@ -282,6 +282,16 @@ public class Main extends Activity {
         b.setBackground(new android.graphics.drawable.InsetDrawable(background,dp(2),dp(3),dp(2),dp(3)));
         parent.addView(b, -1, dp(60));
     }
+    void paintTab(Button tab,boolean selected) {
+        android.graphics.drawable.GradientDrawable bg=card(selected?0xff16755d:0xff183432);
+        android.graphics.drawable.Drawable ripple=new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x447fe1c0),bg,null);
+        tab.setBackground(new android.graphics.drawable.InsetDrawable(ripple,dp(2),dp(3),dp(2),dp(3)));
+        tab.setTextColor(selected?Color.WHITE:0xff9fbeba);
+        tab.setTypeface(Typeface.DEFAULT,selected?Typeface.BOLD:Typeface.NORMAL);
+        for(android.graphics.drawable.Drawable icon:tab.getCompoundDrawables())
+            if(icon!=null)icon.setTint(selected?Color.WHITE:0xff9fbeba);
+    }
     void action(LinearLayout parent,int icon,String title,String hint,Runnable run) {
         Button b=new Button(this);
         b.setAllCaps(false);
@@ -406,25 +416,31 @@ public class Main extends Activity {
         root.setOrientation(1);
         root.setPadding(dp(18),dp(34),dp(18),dp(60));
         scroll.addView(root);
-        setContentView(scroll);
+        LinearLayout window=new LinearLayout(this);
+        window.setOrientation(1);
+        window.setBackgroundColor(0xff0c191b);
+        window.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        setContentView(window);
         label("Innesto",30,Color.WHITE);
         state = label("Connessione…",16,0xff8ce6cb);
         state.setOnClickListener(v -> request(""));
-        LinearLayout shell=root;
+        LinearLayout content=root;
         LinearLayout tabs=new LinearLayout(this);
-        shell.addView(tabs);
+        tabs.setGravity(Gravity.CENTER);
+        tabs.setPadding(dp(6),dp(3),dp(6),dp(9));
+        tabs.setElevation(dp(10));
+        tabs.setBackgroundColor(0xff0c191b);
         LinearLayout[] pages=new LinearLayout[3];
         String[] names={"PC","Audio","Automazioni"};
         for(int i=0;i<pages.length;i++){
             int index=i;
             pages[i]=new LinearLayout(this);
             pages[i].setOrientation(1);
-            shell.addView(pages[i]);
+            content.addView(pages[i]);
             button(tabs,names[i],()->{
                 for(int j=0;j<pages.length;j++){
                     pages[j].setVisibility(j==index?View.VISIBLE:View.GONE);
-                    tabs.getChildAt(j).setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                        j==index?0xff16755d:0xff183432));
+                    paintTab((Button)tabs.getChildAt(j),j==index);
                 }
                 scroll.scrollTo(0,0);
             });
@@ -436,6 +452,7 @@ public class Main extends Activity {
             tab.setLetterSpacing(0);
             tab.setLayoutParams(new LinearLayout.LayoutParams(0,dp(68),i==2?1.55f:1));
         }
+        window.addView(tabs,new LinearLayout.LayoutParams(-1,-2));
         tabs.getChildAt(0).performClick();
         root=pages[0];
         summary=label("Lettura stato…",15,0xffd5e8e4);
