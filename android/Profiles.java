@@ -63,21 +63,28 @@ class Profiles {
         try{((HttpsURLConnection)conn).setSSLSocketFactory(tls(c,conn.getURL().getHost()));}
         catch(Exception e){throw new IOException(e);}
     }
+    static void activate(Main app,String host){
+        Auto.stop(app);
+        prefs(app).edit().putString("host",host).putBoolean("resumeAudio",false).commit();
+        app.recreate();
+    }
     static void choose(Main app){
         List<String> names=new ArrayList<>();
         for(String key:prefs(app).getAll().keySet())if(key.startsWith("key:"))names.add(key.substring(4));
         Collections.sort(names);
-        names.add("+ Importa profilo privato");
+        List<String> labels=new ArrayList<>();
+        String active=prefs(app).getString("host","");
+        for(String host:names)
+            labels.add((host.equals(active)?"✓ ":"")+prefs(app).getString("name:"+host,host)+" · "+host);
+        labels.add("+ Associa PC da file");
         new AlertDialog.Builder(app).setTitle("Computer · "+prefs(app).getString("host",""))
-            .setItems(names.toArray(new String[0]),(dialog,i)->{
+            .setItems(labels.toArray(new String[0]),(dialog,i)->{
                 if(Beacon.active || app.busy){android.widget.Toast.makeText(app,"Ferma la prossimità e attendi la fine del passaggio",1).show();return;}
-                if(i==names.size()-1){
+                if(i==names.size()){
                     app.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/json")
                         .addCategory(Intent.CATEGORY_OPENABLE),71);return;
                 }
-                Auto.stop(app);
-                prefs(app).edit().putString("host",names.get(i)).putBoolean("resumeAudio",false).commit();
-                app.recreate();
+                if(!active.equals(names.get(i)))activate(app,names.get(i));
             }).show();
     }
 }

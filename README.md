@@ -2,6 +2,12 @@
 
 Controllo di una sessione GNOME da Android e via HTTPS. Il pannello desktop usa GSConnect per i dispositivi associati. Il servizio HTTPS controlla direttamente il PC su cui gira, anche a pannello chiuso.
 
+## Associa un PC
+
+Sul computer, avvia l'agente e poi esegui `python3 access.py pair` (oppure `python access.py pair` su Windows). Il comando stampa il percorso del file di associazione. Trasferisci il file in privato sul telefono e, nella scheda PC, scegli **Cambia PC → Associa PC da file**. L'app seleziona il nuovo computer appena importato. Usa lo stesso menu per tornare agli altri PC.
+
+Il file contiene il certificato del server e il token del proprietario. Elimina le copie dopo l'importazione. Per un accesso familiare limitato usa i profili qui sotto.
+
 ## Computer e familiari
 
 Ogni server usa il proprio indirizzo IPv4, certificato e token. Dalla cartella del progetto sul computer da collegare genera il file adatto.

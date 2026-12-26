@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import subprocess
 import threading
 import time
@@ -57,12 +58,12 @@ def unlock(password):
 if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['grant','list','revoke','owner'])
+    parser.add_argument('action',choices=['grant','list','revoke','owner','pair'])
     parser.add_argument('name',nargs='?')
     parser.add_argument('--role',choices=['status','media'],default='status')
     args=parser.parse_args()
     folder.mkdir(mode=0o700,parents=True,exist_ok=True)
-    if args.action not in ('list','owner') and not args.name:
+    if args.action not in ('list','owner','pair') and not args.name:
         parser.error('Specificare un nome')
     for f in folder.iterdir():
         entry=json.loads(f.read_text())
@@ -74,13 +75,13 @@ if __name__=='__main__':
         key=secrets.token_hex(32)
         (folder/hashlib.sha256(key.encode()).hexdigest()).write_text(json.dumps(
             dict(name=args.name,role=args.role,expires=time.time()+30*86400)))
-    if args.action in ('grant','owner'):
+    if args.action in ('grant','owner','pair'):
         config=folder.parent
         import ipaddress
         ip=str(ipaddress.ip_address((config/'network').read_text().split('INNESTO_IP=')[1].splitlines()[0]))
-        if args.action=='owner':
+        if args.action in ('owner','pair'):
             key=(config/'token').read_text().strip()
         profile=config/('profile-'+secrets.token_hex(4)+'.json')
         with open(profile,'x',opener=lambda path,flags:os.open(path,flags,0o600)) as f:
-            json.dump(dict(host=ip,token=key,certificate=(config/'cert.pem').read_text()),f)
+            json.dump(dict(name=socket.gethostname(),host=ip,token=key,certificate=(config/'cert.pem').read_text()),f)
         print(profile)

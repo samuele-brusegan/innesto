@@ -48,7 +48,7 @@ public class Main extends Activity {
         for(int i=0;i<a.length();i++)values.add(a.optString(i));
         return values.isEmpty()?"—":String.join(", ",values);
     }
-    LinearLayout switches,audioPanel;
+    LinearLayout switches,audioPanel,desktopActions;
     String lastSwitches="",selectedAudio;
     boolean quickPending;
     final java.util.Map<String,Bitmap> icons=new java.util.concurrent.ConcurrentHashMap<>();
@@ -213,6 +213,11 @@ public class Main extends Activity {
 
     void showStatus(JSONObject pc){
         updateSwitches(pc);
+        desktopActions.setVisibility(pc.optBoolean("portable") || pc.optBoolean("shared") ? View.GONE : View.VISIBLE);
+        String host=getPreferences(0).getString("host","");
+        String name=pc.optString("hostname",host);
+        if(!name.equals(getPreferences(0).getString("name:"+host,"")))
+            getPreferences(0).edit().putString("name:"+host,name).apply();
         receiver=pc.optJSONObject("bluetooth_receiver");
         JSONArray displays=pc.optJSONArray("monitors");
         monitors=new String[displays==null?0:displays.length()];
@@ -456,6 +461,7 @@ public class Main extends Activity {
         label("Innesto",30,Color.WHITE);
         state = label("Connessione…",16,0xff8ce6cb);
         state.setOnClickListener(v -> request(""));
+        action(root,R.drawable.monitor,"Cambia PC","Scegli un computer o associa un nuovo PC.",()->Profiles.choose(this));
         LinearLayout content=root;
         LinearLayout tabs=new LinearLayout(this);
         tabs.setGravity(Gravity.CENTER);
@@ -505,9 +511,12 @@ public class Main extends Activity {
         switches=new LinearLayout(this);
         switches.setOrientation(1);
         root.addView(switches);
-        action(root,R.drawable.photo,"Guarda un’istantanea","Mostra tutti i monitor. Aggiorna quando vuoi.",this::showPreview);
-        action(root,R.drawable.live,"Controlla il desktop","Video in diretta, touchpad e tastiera sul telefono.",() -> new Live(this).open());
-        action(root,R.drawable.photo,"Videocamera per il PC","Trasmette solo mentre questa finestra è aperta. Avvia il ricevitore Innesto Camera sul PC.",()->new CameraFeed(this).open());
+        desktopActions=new LinearLayout(this);
+        desktopActions.setOrientation(1);
+        root.addView(desktopActions);
+        action(desktopActions,R.drawable.photo,"Guarda un’istantanea","Mostra tutti i monitor. Aggiorna quando vuoi.",this::showPreview);
+        action(desktopActions,R.drawable.live,"Controlla il desktop","Video in diretta, touchpad e tastiera sul telefono.",() -> new Live(this).open());
+        action(desktopActions,R.drawable.photo,"Videocamera per il PC","Trasmette solo mentre questa finestra è aperta. Avvia il ricevitore Innesto Camera sul PC.",()->new CameraFeed(this).open());
         label("Bluetooth",24,Color.WHITE);
         feedback = label("Tocca la destinazione. Innesto scollega la periferica dall’altro dispositivo.",15,0xffb5c8ca);
         devices = new LinearLayout(this);
@@ -529,7 +538,6 @@ public class Main extends Activity {
         action(root,R.drawable.stop,"Ferma audio e microfono","Interrompe il collegamento e sospende Auto fino al prossimo avvio.",() -> Auto.stop(this));
         root=pages[2];
         nearby=label("Ricerca nella rete locale…",16,0xff8ce6cb);
-        action(root,R.drawable.monitor,"Cambia PC · "+prefs.getString("host",""),"Importa solo profili ricevuti da persone fidate. Il cambio ferma il relay.",()->Profiles.choose(this));
         action(root,R.drawable.stop,"Pausa collegamento","Ferma audio e prossimità e sospende i comandi su questo telefono.",()->{
             new AlertDialog.Builder(this).setTitle("Sospendi Innesto").setItems(
                 new String[]{"15 minuti","30 minuti","1 ora","2 ore","Riprendi adesso"},(d,i)->{
@@ -601,7 +609,9 @@ public class Main extends Activity {
         try(InputStream in=getContentResolver().openInputStream(data.getData())){
             JSONObject p=new JSONObject(new String(in.readNBytes(16384),"UTF-8"));
             Profiles.save(this,p.getString("host"),p.getString("token"),p.getString("certificate"));
-            Profiles.choose(this);
+            String host=p.getString("host");
+            getPreferences(0).edit().putString("name:"+host,p.optString("name",host)).apply();
+            Profiles.activate(this,host);
         }catch(Exception e){Toast.makeText(this,"Profilo non valido o IP già presente",1).show();}
     }
     protected void onStart(){
