@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 import pathlib
+import re
 import secrets
 import socket
 import ssl
@@ -56,6 +57,35 @@ def windows_apps():
     return sorted({p.info['name'] for p in psutil.process_iter(['name']) if p.pid in pids and p.info['name']})
 
 
+def screen_state():
+    if WIN:
+        return None, None
+    try:
+        out = subprocess.check_output(
+            ['gdbus', 'call', '--session',
+             '--dest', 'org.gnome.Mutter.DisplayConfig',
+             '--object-path', '/org/gnome/Mutter/DisplayConfig',
+             '--method', 'org.freedesktop.DBus.Properties.Get',
+             'org.gnome.Mutter.DisplayConfig', 'PowerSaveMode'],
+            timeout=2, stderr=subprocess.DEVNULL, text=True)
+        match = re.search(r'<(\d+)>', out)
+        if match:
+            mode = int(match.group(1))
+            return mode == 0, mode in (1, 2, 3)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if os.getenv('XDG_SESSION_TYPE') == 'x11' or os.getenv('DISPLAY'):
+        try:
+            out = subprocess.check_output(['xset', 'q'], timeout=2, stderr=subprocess.DEVNULL, text=True)
+            if 'Monitor is On' in out:
+                return True, False
+            if re.search(r'Monitor is (?:Off|in Standby|in Suspend)', out):
+                return False, True
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return None, None
+
+
 def state():
     locked=apps=None
     if WIN:
@@ -68,14 +98,14 @@ def state():
             user.CloseDesktop(ctypes.c_void_p(desk))
     else:
         try:
-            locked=subprocess.check_output(['loginctl','show-session','auto','-p','LockedHint','--value'],
-                timeout=2).strip()==b'yes'
+            locked=access.session_state(access.user_session()).get('LockedHint')=='yes'
         except (OSError,subprocess.SubprocessError):
             pass
+    active,off=screen_state()
     return dict(hostname=socket.gethostname(),locked=locked,open_apps=apps,
         cpu_percent=psutil.cpu_percent(.1),ram_percent=psutil.virtual_memory().percent,
-        uptime_s=int(time.time()-psutil.boot_time()),screen_active=None,screen_off=None,
-        screensaver=locked,players=[],audio_apps=None,portable=True)
+        uptime_s=int(time.time()-psutil.boot_time()),screen_active=active,screen_off=off,
+        screensaver=locked,players=[],audio_apps=None,portable=True,can_unlock=not WIN)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -94,12 +124,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if self.command=='GET' and self.path=='/status':
                 return self.reply(200,state())
+            if self.command=='POST' and self.path=='/unlock':
+                if WIN:
+                    return self.reply(501,{})
+                size=int(self.headers.get('Content-Length','0'))
+                if size<1 or size>1024:
+                    return self.reply(400,{})
+                success=access.unlock(self.rfile.read(size).decode())
+                return self.reply({'ok':success},200 if success else 403)
             if self.command=='POST' and self.path=='/lock':
                 if WIN:
                     if not ctypes.windll.user32.LockWorkStation():
                         return self.reply(503,{})
                 else:
-                    subprocess.run(['loginctl','lock-session','auto'],timeout=3,check=True)
+                    subprocess.run(['loginctl','lock-session',access.user_session()],timeout=3,check=True)
             elif self.command=='POST' and self.path in ('/screen/on','/screen/off'):
                 on=self.path.endswith('/on')
                 if WIN:
@@ -107,7 +145,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif os.getenv('XDG_SESSION_TYPE')=='x11':
                     subprocess.run(['xset','dpms','force','on' if on else 'off'],check=True,timeout=3)
                 else:
-                    return self.reply(501,{})
+                    subprocess.run([
+                        'gdbus','call','--session',
+                        '--dest','org.gnome.Mutter.DisplayConfig',
+                        '--object-path','/org/gnome/Mutter/DisplayConfig',
+                        '--method','org.freedesktop.DBus.Properties.Set',
+                        'org.gnome.Mutter.DisplayConfig','PowerSaveMode',
+                        '<int32 %d>' % (0 if on else 3)],
+                        check=True,timeout=3,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             else:
                 return self.reply(404,{})
             self.reply(200,{'ok':True})

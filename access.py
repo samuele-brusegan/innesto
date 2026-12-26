@@ -31,22 +31,102 @@ def allowed(header,owner,path,method):
     return grant['role']=='media' and path in ('/media/toggle','/media/next','/media/previous')
 
 
+def user_session():
+    uid=str(os.getuid())
+    try:
+        rows=subprocess.check_output(['loginctl','list-sessions','--no-legend'],
+            text=True,timeout=2).splitlines()
+    except (OSError,subprocess.SubprocessError):
+        return 'auto'
+    graphical=[]
+    for row in rows:
+        cols=row.split()
+        if len(cols)<4 or cols[1]!=uid or cols[3]=='-':
+            continue
+        try:
+            props=dict(r.split('=',1) for r in subprocess.check_output(
+                ['loginctl','show-session',cols[0],'-p','Type','-p','Active'],
+                text=True,timeout=2).splitlines())
+        except (OSError,subprocess.SubprocessError):
+            continue
+        if props.get('Type') in ('wayland','x11','mir'):
+            graphical.append((props.get('Active')!='yes',cols[0]))
+    if graphical:
+        return sorted(graphical)[0][1]
+    return 'auto'
+
+
+def session_state(sid):
+    return dict(row.split('=',1) for row in subprocess.check_output(
+        ['loginctl','show-session',sid,'-p','Id','-p','User','-p','Active','-p','LockedHint'],
+        text=True,timeout=2).splitlines())
+
+
+def pam_check(username,password,service='login'):
+    try:
+        import pam
+        return bool(pam.pam().authenticate(username,password,service=service,resetcreds=False))
+    except ModuleNotFoundError:
+        pass
+    import ctypes
+    import ctypes.util
+    libpam_name=ctypes.util.find_library('pam')
+    libc_name=ctypes.util.find_library('c')
+    if not libpam_name or not libc_name:
+        return False
+    libpam=ctypes.CDLL(libpam_name)
+    libc=ctypes.CDLL(libc_name)
+    class PamMessage(ctypes.Structure):
+        _fields_=[('msg_style',ctypes.c_int),('msg',ctypes.c_char_p)]
+    class PamResponse(ctypes.Structure):
+        _fields_=[('resp',ctypes.c_void_p),('resp_retcode',ctypes.c_int)]
+    CONV=ctypes.CFUNCTYPE(ctypes.c_int,ctypes.c_int,
+        ctypes.POINTER(ctypes.POINTER(PamMessage)),
+        ctypes.POINTER(ctypes.POINTER(PamResponse)),ctypes.c_void_p)
+    class PamConv(ctypes.Structure):
+        _fields_=[('conv',CONV),('appdata_ptr',ctypes.c_void_p)]
+    libc.calloc.restype=ctypes.c_void_p
+    libc.calloc.argtypes=[ctypes.c_size_t,ctypes.c_size_t]
+    libc.strdup.restype=ctypes.c_void_p
+    libc.strdup.argtypes=[ctypes.c_char_p]
+    secret=password.encode('utf-8')
+    def respond(n_msg,msg,resp,_data):
+        addr=libc.calloc(n_msg,ctypes.sizeof(PamResponse))
+        if not addr:
+            return 19
+        out=ctypes.cast(addr,ctypes.POINTER(PamResponse))
+        for i in range(n_msg):
+            if msg[i].contents.msg_style in (1,2):
+                out[i].resp=libc.strdup(secret)
+                out[i].resp_retcode=0
+        resp[0]=out
+        return 0
+    conv=PamConv(CONV(respond),None)
+    handle=ctypes.c_void_p()
+    status=libpam.pam_start(service.encode(),username.encode(),ctypes.byref(conv),ctypes.byref(handle))
+    if status!=0:
+        return False
+    try:
+        status=libpam.pam_authenticate(handle,0)
+        return status==0
+    finally:
+        libpam.pam_end(handle,status)
+
+
 def unlock(password):
-    import pam
     import pwd
     global next_attempt
     with mutex:
         if not password or '\x00' in password or time.monotonic()<next_attempt:
             return False
         next_attempt=time.monotonic()+10
+        sid=user_session()
         def current():
-            return dict(row.split('=',1) for row in subprocess.check_output(
-                ['loginctl','show-session','auto','-p','Id','-p','User','-p','Active','-p','LockedHint'],
-                text=True,timeout=2).splitlines())
+            return session_state(sid)
         session=current()
         if session['User']!=str(os.getuid()) or session['Active']!='yes' or session['LockedHint']!='yes':
             return False
-        if not pam.pam().authenticate(pwd.getpwuid(os.getuid()).pw_name,password,service='login',resetcreds=False):
+        if not pam_check(pwd.getpwuid(os.getuid()).pw_name,password,service='login'):
             return False
         if current()!=session:
             return False

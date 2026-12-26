@@ -55,7 +55,6 @@ class Unlock {
                 field.getText().clear();
                 submit(secret,save.isChecked());
             }).create();
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
     }
     void submit(byte[] data,boolean save){
