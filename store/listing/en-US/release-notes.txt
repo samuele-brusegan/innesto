@@ -1,0 +1,1 @@
+First private beta of Innesto: guided PC pairing, file and clipboard transfer, status and media controls, live desktop, second screen, Bluetooth/Wi-Fi audio, automations and quick actions.

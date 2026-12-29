@@ -1,0 +1,18 @@
+Innesto collega il telefono Android al tuo PC e trasforma il computer in un compagno sempre a portata di mano, senza account cloud e senza passare da server esterni.
+
+Con Innesto puoi:
+
+• inviare e ricevere file, immagini, testo e appunti tra telefono e PC;
+• vedere lo stato del computer, le applicazioni aperte e la riproduzione multimediale;
+• controllare volume, musica, blocco e spegnimento dello schermo;
+• usare il desktop live o un secondo schermo virtuale quando il PC lo supporta;
+• spostare l'audio tra PC, telefono e cuffie Bluetooth;
+• inoltrare notifiche, attivare automazioni e usare azioni rapide dal telefono;
+• associare più PC e passare rapidamente dall'uno all'altro;
+• usare la rete Wi-Fi locale oppure il collegamento Bluetooth quando la rete non è disponibile.
+
+Innesto richiede l'installazione del companion Innesto sul PC da controllare. Per l'uso completo del desktop remoto e del secondo schermo è consigliato GNOME su Linux con Wayland; altre funzioni possono essere disponibili anche con agenti portatili su altri sistemi.
+
+L'associazione avviene con un profilo privato generato sul PC. Le comunicazioni usano TLS e un token segreto condiviso solo tra i dispositivi associati. Non sono presenti pubblicità, tracciamento o account obbligatori.
+
+Alcune funzioni richiedono permessi specifici di Android, come microfono, fotocamera, Bluetooth o accesso alle notifiche. Ogni autorizzazione viene richiesta solo per la funzione corrispondente e può essere revocata dalle impostazioni di sistema.

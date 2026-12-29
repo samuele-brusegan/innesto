@@ -1,0 +1,18 @@
+Innesto connects your Android phone to your PC and makes the computer a companion that is always within reach, without cloud accounts and without passing through external servers.
+
+With Innesto you can:
+
+• send and receive files, images, text and clipboard content between phone and PC;
+• see computer status, open applications and media playback;
+• control volume, music, locking and screen power;
+• use a live desktop or a virtual second screen when supported by the PC;
+• move audio between PC, phone and Bluetooth headphones;
+• forward notifications, run automations and use quick actions from the phone;
+• pair multiple PCs and switch between them quickly;
+• use the local Wi-Fi network or a Bluetooth connection when the network is unavailable.
+
+Innesto requires the Innesto companion to be installed on the PC you want to control. GNOME on Linux with Wayland is recommended for full remote desktop and second-screen support; other features may also work with portable agents on other systems.
+
+Pairing uses a private profile generated on the PC. Communications use TLS and a secret token shared only between paired devices. There are no ads, tracking or mandatory accounts.
+
+Some features require specific Android permissions, such as microphone, camera, Bluetooth or notification access. Each permission is requested only for its corresponding feature and can be revoked in system settings.

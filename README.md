@@ -295,7 +295,8 @@ Le risposte sono JSON salvo stream audio/video e anteprime. Gli endpoint sensibi
 | `hub.py` | launcher GTK e integrazione Nautilus |
 | `client/` | companion desktop Rust/eframe e backend CLI |
 | `android/` | app Android scritta in Java senza dipendenze esterne di build |
-| `packaging/` | build dell'installer autoestraente Linux |
+| `packaging/` | build dell'installer, bundle Play e pubblicazione API |
+| `store/` | testi e immagini della scheda Play Store |
 | `docs/screenshots/` | immagini usate nel README |
 
 ### Verifica
@@ -304,6 +305,7 @@ Le risposte sono JSON salvo stream audio/video e anteprime. Gli endpoint sensibi
 python3 -m unittest
 cargo check --locked --manifest-path client/Cargo.toml
 bash android/build.sh
+bash android/build-bundle.sh
 bash packaging/build-release.sh
 ```
 
@@ -322,7 +324,34 @@ bash android/build.sh SERIALE_ADB
 
 Il file `.run` contiene un archivio tar.gz incorporato e avvia `packaging/install.py`. L'installazione resta interamente nella home dell'utente.
 
-La chiave di firma Android viene generata in `~/.config/innesto/android.jks` alla prima build. Conservala al sicuro se pubblichi release: gli aggiornamenti APK devono mantenere la stessa firma.
+La chiave di firma Android viene generata in `~/.config/innesto/android.jks` alla prima build. Conservala al sicuro se pubblichi release: gli aggiornamenti APK e gli upload key di Play devono mantenere la stessa firma.
+
+### Android App Bundle e Play Store
+
+Per la distribuzione sul Play Store usa:
+
+```bash
+bash android/build-bundle.sh
+```
+
+Lo script crea e verifica `android/build/Innesto.aab`, firmato con la stessa chiave usata dagli APK, più `Innesto.apks` per le verifiche locali con `bundletool`. La versione pubblica deve avere `versionCode` crescente e almeno `targetSdkVersion` 36.
+
+I materiali della scheda sono versionati in `store/`:
+
+- `store/listing/it-IT/` e `store/listing/en-US/` per titolo, descrizioni e note di rilascio;
+- `store/assets/` per icona 512 × 512, feature graphic 1024 × 500, banner TV e screenshot;
+- `packaging/generate-store-assets.py` rigenera le immagini derivate.
+
+La privacy è pubblicata in [`PRIVACY.md`](PRIVACY.md). Per caricare una release tramite Android Publisher API serve un service account Google Cloud collegato alla Play Console con permesso di gestione release, poi:
+
+```bash
+python3 packaging/play_publish.py \
+  --service-account /percorso/service-account.json \
+  --track internal \
+  --status draft
+```
+
+Senza `--commit` lo script prepara e valida una edit senza pubblicarla. Per inviarla davvero aggiungi `--commit`; usa `--status completed` solo quando tester, privacy, classificazione e dichiarazioni obbligatorie sono stati configurati nella Play Console. L'API non crea la prima applicazione né gestisce tutti i questionari: la prima creazione, l'elenco tester e alcune dichiarazioni sensibili restano passaggi manuali nella console.
 
 ## Risoluzione dei problemi
 
