@@ -35,15 +35,19 @@ class Profiles {
         if(cert!=null){
             java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(
                 new ByteArrayInputStream(cert.getBytes("US-ASCII")));
-            if(prefs(c).contains("key:"+host))throw new IOException();
+            if(prefs(c).contains("key:"+host) && !token(c,host).equals(token))throw new IOException();
             edit.putString("cert:"+host,cert);
         }
         edit.commit();
     }
     static String token(Context c){
         try {
+            return token(c,prefs(c).getString("host",""));
+        } catch(Exception e){return "";}
+    }
+    static String token(Context c,String host){
+        try {
             SharedPreferences p=prefs(c);
-            String host=p.getString("host","");
             String[] parts=p.getString("key:"+host,"").split("[.]");
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(parts[0],2)));
@@ -68,7 +72,8 @@ class Profiles {
     }
     static void activate(Main app,String host){
         Auto.stop(app);
-        prefs(app).edit().putString("host",host).putBoolean("resumeAudio",false).commit();
+        prefs(app).edit().putString("host",host).putBoolean("home",false).putBoolean("resumeAudio",false).commit();
+        app.setIntent(new Intent(Intent.ACTION_MAIN));
         app.recreate();
     }
     static LinearLayout pcRow(Main app,int icon,String titleText,String subtitleText,int bgColor,int iconColor,boolean active){
@@ -127,93 +132,12 @@ class Profiles {
         return row;
     }
     static void choose(Main app){
-        List<String> names=new ArrayList<>();
-        for(String key:prefs(app).getAll().keySet())if(key.startsWith("key:"))names.add(key.substring(4));
-        Collections.sort(names);
-        String active=prefs(app).getString("host","");
-
-        LinearLayout panel=new LinearLayout(app);
-        panel.setOrientation(1);
-        panel.setPadding(app.dp(18),app.dp(18),app.dp(18),app.dp(16));
-        panel.setBackground(app.card(0xff0f2224));
-
-        TextView title=new TextView(app);
-        title.setText("Cambia PC");
-        title.setTextSize(20);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(Color.WHITE);
-        panel.addView(title);
-
-        TextView subtitle=new TextView(app);
-        subtitle.setText(names.isEmpty()?"Associa un computer per iniziare.":"Scegli un computer o associa un nuovo PC.");
-        subtitle.setTextSize(13);
-        subtitle.setTextColor(0xffbdd4d2);
-        subtitle.setPadding(0,app.dp(4),0,app.dp(14));
-        panel.addView(subtitle);
-
-        final Dialog dialog=new Dialog(app);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-
-        LinearLayout list=new LinearLayout(app);
-        list.setOrientation(1);
-        for(int i=0;i<names.size();i++){
-            final String host=names.get(i);
-            final boolean current=host.equals(active);
-            String label=prefs(app).getString("name:"+host,host);
-            LinearLayout row=pcRow(app,R.drawable.monitor,label,host,current?0xff16755d:0xff162f30,current?Color.WHITE:0xff83e8ca,current);
-            row.setOnClickListener(v->{
-                if(Beacon.active || app.busy){
-                    Toast.makeText(app,"Ferma la prossimità e attendi la fine del passaggio",1).show();
-                    return;
-                }
-                dialog.dismiss();
-                if(!current)activate(app,host);
-            });
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-            if(i>0)lp.topMargin=app.dp(10);
-            list.addView(row,lp);
+        if(app.busy || app.drop.pendingJobs.get()>0){
+            Toast.makeText(app,"Attendi la fine del trasferimento prima di cambiare PC.",1).show();
+            return;
         }
-
-        if(!names.isEmpty()){
-            ScrollView scroll=new ScrollView(app);
-            scroll.addView(list);
-            int maxHeight=Math.min(names.size(),4)*app.dp(78);
-            panel.addView(scroll,new LinearLayout.LayoutParams(-1,names.size()>4?maxHeight:-2));
-        }
-
-        LinearLayout add=pcRow(app,R.drawable.add,"Associa PC da file","Importa un profilo .json da un altro computer",0xff162f30,0xff83e8ca,false);
-        add.setOnClickListener(v->{
-            if(Beacon.active || app.busy){
-                Toast.makeText(app,"Ferma la prossimità e attendi la fine del passaggio",1).show();
-                return;
-            }
-            dialog.dismiss();
-            app.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/json")
-                .addCategory(Intent.CATEGORY_OPENABLE),71);
-        });
-        LinearLayout.LayoutParams addLp=new LinearLayout.LayoutParams(-1,-2);
-        addLp.topMargin=names.isEmpty()?0:app.dp(12);
-        panel.addView(add,addLp);
-
-        Button close=new Button(app);
-        close.setAllCaps(false);
-        close.setText("Chiudi");
-        close.setTextSize(15);
-        close.setTextColor(Color.WHITE);
-        close.setTypeface(Typeface.DEFAULT_BOLD);
-        close.setLetterSpacing(0);
-        close.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x447fe1c0),app.card(0xff204841),null));
-        close.setOnClickListener(v->dialog.dismiss());
-        LinearLayout.LayoutParams closeLp=new LinearLayout.LayoutParams(-1,app.dp(48));
-        closeLp.topMargin=app.dp(14);
-        panel.addView(close,closeLp);
-
-        dialog.setContentView(panel);
-        if(dialog.getWindow()!=null){
-            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setLayout((int)(app.getResources().getDisplayMetrics().widthPixels*0.90),-2);
-        }
-        dialog.show();
+        prefs(app).edit().putBoolean("home",true).apply();
+        app.setIntent(new Intent(Intent.ACTION_MAIN));
+        app.recreate();
     }
 }

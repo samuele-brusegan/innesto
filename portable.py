@@ -109,7 +109,7 @@ def state():
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    def reply(self,status,data):
+    def reply(self,data,status=200):
         body=json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type','application/json')
@@ -120,22 +120,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def dispatch(self):
         if not access.allowed(self.headers.get('Authorization','').encode(),self.server.token,self.path,self.command):
-            return self.reply(401,{})
+            return self.reply({},401)
         try:
             if self.command=='GET' and self.path=='/status':
-                return self.reply(200,state())
+                result=state()
+                if secrets.compare_digest(self.headers.get('Authorization','').encode(),b'Bearer '+self.server.token):
+                    if hasattr(self.server,'profile'):
+                        result['radio']=self.server.radio_addresses
+                else:
+                    result['shared']=True
+                return self.reply(result)
+            if not WIN and self.path in ('/drop/file','/drop/list','/drop/scan'):
+                import exchange
+                return exchange.handle(self)
             if self.command=='POST' and self.path=='/unlock':
                 if WIN:
-                    return self.reply(501,{})
+                    return self.reply({},501)
                 size=int(self.headers.get('Content-Length','0'))
                 if size<1 or size>1024:
-                    return self.reply(400,{})
+                    return self.reply({},400)
                 success=access.unlock(self.rfile.read(size).decode())
                 return self.reply({'ok':success},200 if success else 403)
             if self.command=='POST' and self.path=='/lock':
                 if WIN:
                     if not ctypes.windll.user32.LockWorkStation():
-                        return self.reply(503,{})
+                        return self.reply({},503)
                 else:
                     subprocess.run(['loginctl','lock-session',access.user_session()],timeout=3,check=True)
             elif self.command=='POST' and self.path in ('/screen/on','/screen/off'):
@@ -154,10 +163,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         '<int32 %d>' % (0 if on else 3)],
                         check=True,timeout=3,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             else:
-                return self.reply(404,{})
-            self.reply(200,{'ok':True})
+                return self.reply({},404)
+            self.reply({'ok':True})
         except Exception:
-            self.reply(503,{})
+            self.reply({},503)
     do_GET=do_POST=dispatch
 
 
@@ -167,7 +176,11 @@ if __name__=='__main__':
     if len(sys.argv)==2:
         setup(sys.argv[1])
     addr=(ROOT/'network').read_text().split('INNESTO_IP=')[1].splitlines()[0]
-    srv=http.server.ThreadingHTTPServer((addr,8743),Handler)
+    srv=http.server.ThreadingHTTPServer((addr,8743),Handler,bind_and_activate=False)
+    if sys.platform.startswith('linux'):
+        srv.socket.setsockopt(socket.IPPROTO_IP,getattr(socket,'IP_FREEBIND',15),1)
+    srv.server_bind()
+    srv.server_activate()
     srv.token=(ROOT/'token').read_bytes().strip()
     if len(srv.token)!=64:
         raise SystemExit('Token non valido')
@@ -175,4 +188,16 @@ if __name__=='__main__':
     ctx.minimum_version=ssl.TLSVersion.TLSv1_3
     ctx.load_cert_chain(ROOT/'cert.pem',ROOT/'key.pem')
     srv.socket=ctx.wrap_socket(srv.socket,server_side=True)
+    if sys.platform.startswith('linux'):
+        try:
+            import threading
+            import radio
+            from gi.repository import GLib
+            srv.context=ctx
+            controllers=subprocess.check_output(['bluetoothctl','list'],timeout=3,text=True)
+            srv.radio_addresses=re.findall(r'Controller ([0-9A-F:]{17})',controllers)
+            srv.profile=radio.register(srv)
+            threading.Thread(target=GLib.MainLoop().run,daemon=True).start()
+        except Exception as error:
+            print('Bluetooth Innesto non disponibile:',error,flush=True)
     srv.serve_forever()

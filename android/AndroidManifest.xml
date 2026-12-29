@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="it.brusegan.innesto">
  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+ <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
  <uses-feature android:name="android.software.companion_device_setup" android:required="false"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -18,6 +20,7 @@
  <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
  <uses-feature android:name="android.software.leanback" android:required="false"/>
+ <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
  <application android:banner="@drawable/innesto" android:icon="@drawable/innesto" android:usesCleartextTraffic="false" android:allowBackup="false" android:label="Innesto" android:theme="@android:style/Theme.Material.NoActionBar" android:networkSecurityConfig="@xml/network">
   <service android:name=".Bridge" android:exported="false" android:foregroundServiceType="connectedDevice|microphone"/>
   <service android:name=".Beacon" android:exported="false" android:foregroundServiceType="connectedDevice"/>
@@ -44,7 +47,14 @@
   <service android:name=".Panel$Audio" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:icon="@android:drawable/ic_media_play" android:label="Audio PC" android:exported="true">
    <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
   </service>
-  <activity android:name=".Main" android:exported="true">
+  <service android:name=".Backup" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+  <service android:name=".Alerts" android:label="Innesto" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
+   <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+  </service>
+  <activity android:name=".Hotspot" android:permission="android.permission.DUMP" android:exported="true"/>
+  <activity android:name=".Ring" android:permission="android.permission.DUMP" android:exported="true" android:excludeFromRecents="true"/>
+  <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden">
+   <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>

@@ -25,9 +25,10 @@ class Unlock {
     }
     void message(String text){Toast.makeText(app,text,Toast.LENGTH_LONG).show();}
     void open(){
+        android.util.Log.i(TAG,"open() hasSaved="+prefs.contains(alias));
         if(prefs.contains(alias)) {
-            new AlertDialog.Builder(app).setTitle("Sblocca questo PC").setItems(
-                new String[]{"Biometria forte","Digita la password","Elimina password salvata"},(d,i)->{
+            new Sheet.Builder(app).sensitive().setTitle("Sblocca questo PC").setItems(
+                new String[]{"Usa l’impronta o il riconoscimento del volto","Digita la password","Elimina password salvata"},(d,i)->{
                     if(i==0) biometric(null);
                     if(i==1) password();
                     if(i==2) {
@@ -47,9 +48,9 @@ class Unlock {
         field.setSaveEnabled(false);
         form.addView(field);
         CheckBox save=new CheckBox(app);
-        save.setText("Salva con biometria forte sul telefono");
+        save.setText("Salva sul telefono e proteggi con impronta o volto");
         form.addView(save);
-        AlertDialog dialog=new AlertDialog.Builder(app).setTitle("Password del PC").setView(form)
+        Sheet dialog=new Sheet.Builder(app).sensitive().setTitle("Password del PC").setView(form)
             .setNegativeButton("Annulla",null).setPositiveButton("Sblocca",(d,i)->{
                 byte[] secret=field.getText().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 field.getText().clear();
@@ -68,6 +69,7 @@ class Unlock {
                 c.disconnect();
             } catch(Exception ignored){}
             boolean accepted=ok;
+            android.util.Log.i(TAG,"unlock response ok="+ok);
             app.runOnUiThread(()->{
                 if(accepted && save && !app.isDestroyed())biometric(data);
                 else Arrays.fill(data,(byte)0);
@@ -76,8 +78,10 @@ class Unlock {
             });
         });
     }
+    static final String TAG="InnestoUnlock";
     void biometric(byte[] plain){
         try {
+            android.util.Log.i(TAG,"biometric() plain="+(plain==null?"decrypt":"encrypt")+" alias="+alias+" hasPrefs="+prefs.contains(alias)+" hasIv="+prefs.contains(alias+".iv"));
             KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
             if(plain!=null) {
@@ -94,17 +98,20 @@ class Unlock {
                 .setNegativeButton("Annulla",app.getMainExecutor(),(d,i)->{if(plain!=null)Arrays.fill(plain,(byte)0);})
                 .build().authenticate(new BiometricPrompt.CryptoObject(cipher),new CancellationSignal(),
                 app.getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
-                    public void onAuthenticationError(int code,CharSequence msg){if(plain!=null)Arrays.fill(plain,(byte)0);}
+                    public void onAuthenticationError(int code,CharSequence msg){android.util.Log.w(TAG,"auth error "+code+" "+msg);if(plain!=null)Arrays.fill(plain,(byte)0);message("Biometria: "+msg);}
+                    public void onAuthenticationFailed(){android.util.Log.w(TAG,"auth failed");}
                     public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){
+                        android.util.Log.i(TAG,"auth succeeded");
                         try {
                             Cipher c=result.getCryptoObject().getCipher();
                             if(plain==null)submit(c.doFinal(Base64.decode(prefs.getString(alias,""),2)),false);
                             else prefs.edit().putString(alias,Base64.encodeToString(c.doFinal(plain),2))
                                 .putString(alias+".iv",Base64.encodeToString(c.getIV(),2)).apply();
-                        } catch(Exception e){message("Usa la password del PC");}
+                            android.util.Log.i(TAG,"crypto done plain="+(plain==null?"decrypt":"encrypt"));
+                        } catch(Exception e){android.util.Log.e(TAG,"crypto failed",e);message("Usa la password del PC");}
                         finally {if(plain!=null)Arrays.fill(plain,(byte)0);}
                     }
                 });
-        } catch(Exception e){if(plain!=null)Arrays.fill(plain,(byte)0);message("Biometria non disponibile");}
+        } catch(Exception e){android.util.Log.e(TAG,"biometric setup failed",e);if(plain!=null)Arrays.fill(plain,(byte)0);message("Biometria non disponibile");}
     }
 }

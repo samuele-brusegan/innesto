@@ -16,6 +16,7 @@ import soundbridge
 import desktop
 import proximity
 import pcstate
+import exchange
 import access
 import time
 camera = (0,b'')
@@ -81,6 +82,10 @@ class API(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.reply({}, 401)
         try:
+            if self.path.startswith('/drop/'):
+                if self.path in ('/drop/clip','/drop/image','/drop/media') and locked():
+                    return self.reply({},423)
+                return exchange.handle(self)
             if self.path == '/proximity':
                 watch = proximity.watch
                 return self.reply({'state':watch.state if watch else 'off'})
@@ -102,7 +107,7 @@ class API(BaseHTTPRequestHandler):
                     return self.reply({},429)
                 try:
                     connector=self.headers.get('X-Monitor','')
-                    if connector and connector not in (pcstate.monitors() or []):
+                    if connector and connector!='@virtual' and connector not in (pcstate.monitors() or []):
                         return self.reply({},404)
                     return desktop.live(self,locked,connector)
                 finally:
@@ -134,15 +139,23 @@ class API(BaseHTTPRequestHandler):
                 return self.reply(innesto.listing(self.path == '/computers'))
             if self.path == '/status':
                 name = 'org.gnome.Mutter.DisplayConfig'
-                mode, = innesto.call('/org/gnome/Mutter/DisplayConfig',
-                    'org.freedesktop.DBus.Properties', 'Get', '(ss)', (name, 'PowerSaveMode'), name)
-                active, = innesto.call('/org/gnome/ScreenSaver', 'org.gnome.ScreenSaver',
-                                       'GetActive', dest='org.gnome.ScreenSaver')
+                try:
+                    mode, = innesto.call('/org/gnome/Mutter/DisplayConfig',
+                        'org.freedesktop.DBus.Properties', 'Get', '(ss)', (name, 'PowerSaveMode'), name)
+                    active, = innesto.call('/org/gnome/ScreenSaver', 'org.gnome.ScreenSaver',
+                                           'GetActive', dest='org.gnome.ScreenSaver')
+                except Exception:
+                    # File exchange remains available outside a GNOME session.
+                    mode, active = -1, None
                 if self.headers.get('X-Innesto-Compact')=='1':
-                    return self.reply(dict(screen_active=mode==0,screensaver=active))
+                    return self.reply(dict(screen_active=mode==0 if mode>=0 else None,screensaver=active))
                 status=pcstate.snapshot(mode,active)
+                if active is None:
+                    status.update(screen_active=None,locked=None,portable=True)
+                if hasattr(self.server,'profile'):
+                    status['radio'] = self.server.radio_addresses
                 if not hmac.compare_digest(self.headers.get('Authorization','').encode(),b'Bearer '+self.server.token):
-                    for key in ('open_apps','bluetooth_receiver','audio_apps','monitors'):
+                    for key in ('open_apps','bluetooth_receiver','audio_apps','monitors','radio'):
                         status.pop(key,None)
                     status['shared']=True
                 return self.reply(status)
@@ -159,6 +172,10 @@ class API(BaseHTTPRequestHandler):
         actions = {'/lock': 'lock', '/screen/on': 'on', '/screen/off': 'off'}
         bt = re.fullmatch('/bluetooth/([A-F0-9:]{17})/(connect|disconnect)', self.path)
         try:
+            if self.path.startswith('/drop/'):
+                if self.path in ('/drop/link','/drop/clip','/drop/alert','/drop/replies','/drop/page') and locked():
+                    return self.reply({},423)
+                return exchange.handle(self)
             if self.path == '/proximity':
                 import uuid
                 value = self.headers.get('X-Beacon')
@@ -213,6 +230,8 @@ class API(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     def get_request(self):
         sock, addr = super().get_request()
+        import socket
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.settimeout(8)
         return self.context.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), addr
 
@@ -228,12 +247,23 @@ if __name__ == '__main__':
                        check=True, stderr=subprocess.DEVNULL)
     if not Path('token').exists():
         Path('token').write_text(secrets.token_hex(32))
-    server = Server((os.environ['INNESTO_IP'], 8743), API)
+    import socket
+    server = Server((os.environ['INNESTO_IP'], 8743), API, bind_and_activate=False)
+    # Keep the Bluetooth endpoint alive while the configured LAN address is absent.
+    server.socket.setsockopt(socket.IPPROTO_IP, getattr(socket, 'IP_FREEBIND', 15), 1)
+    server.server_bind()
+    server.server_activate()
     server.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server.context.minimum_version=ssl.TLSVersion.TLSv1_3
     server.context.load_cert_chain('cert.pem', 'key.pem')
     server.token = Path('token').read_bytes().strip()
     if len(server.token) < 32:
         raise ValueError('Token non valido')
+    try:
+        import radio
+        server.radio_addresses = re.findall(r'Controller ([0-9A-F:]{17})', bluetooth('list'))
+        server.profile = radio.register(server)
+    except Exception as error:
+        print('Bluetooth Innesto non disponibile:', error, flush=True)
     threading.Thread(target=GLib.MainLoop().run,daemon=True).start()
     server.serve_forever()

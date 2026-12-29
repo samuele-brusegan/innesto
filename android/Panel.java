@@ -41,7 +41,7 @@ public class Panel extends AppWidgetProvider {
     }
     static JSONObject api(Context c,String path) throws Exception {
         SharedPreferences p=c.getSharedPreferences("Main",0);
-        HttpURLConnection conn=(HttpURLConnection)new URL("https://"+p.getString("host","")+":8743/"+path).openConnection();
+        HttpURLConnection conn=(HttpURLConnection)Transport.open(c,new URL("https://"+p.getString("host","")+":8743/"+path));
         conn.setConnectTimeout(2200);
         conn.setReadTimeout(2000);
         conn.setInstanceFollowRedirects(false);

@@ -63,11 +63,6 @@ def session_state(sid):
 
 
 def pam_check(username,password,service='login'):
-    try:
-        import pam
-        return bool(pam.pam().authenticate(username,password,service=service,resetcreds=False))
-    except ModuleNotFoundError:
-        pass
     import ctypes
     import ctypes.util
     libpam_name=ctypes.util.find_library('pam')
@@ -118,6 +113,7 @@ def unlock(password):
     global next_attempt
     with mutex:
         if not password or '\x00' in password or time.monotonic()<next_attempt:
+            print('unlock: rejected input/rate-limit',flush=True)
             return False
         next_attempt=time.monotonic()+10
         sid=user_session()
@@ -125,14 +121,30 @@ def unlock(password):
             return session_state(sid)
         session=current()
         if session['User']!=str(os.getuid()) or session['Active']!='yes' or session['LockedHint']!='yes':
+            print('unlock: session not locked',session,flush=True)
             return False
         if not pam_check(pwd.getpwuid(os.getuid()).pw_name,password,service='login'):
+            print('unlock: pam failed',flush=True)
             return False
         if current()!=session:
+            print('unlock: session changed',current(),session,flush=True)
             return False
-        subprocess.run(['loginctl','unlock-session',session['Id']],check=True,timeout=3)
-        time.sleep(.5)
-        return current()['LockedHint']=='no'
+        try:
+            subprocess.run(['loginctl','unlock-session',session['Id']],check=True,timeout=3)
+        except Exception as e:
+            print('unlock-session failed',e,flush=True)
+            raise
+        deadline=time.monotonic()+6
+        while time.monotonic()<deadline:
+            time.sleep(.4)
+            try:
+                if current()['LockedHint']=='no':
+                    print('unlock: result True',current(),flush=True)
+                    return True
+            except Exception:
+                pass
+        print('unlock: result False',current(),flush=True)
+        return False
 
 
 if __name__=='__main__':
@@ -163,5 +175,13 @@ if __name__=='__main__':
             key=(config/'token').read_text().strip()
         profile=config/('profile-'+secrets.token_hex(4)+'.json')
         with open(profile,'x',opener=lambda path,flags:os.open(path,flags,0o600)) as f:
-            json.dump(dict(name=socket.gethostname(),host=ip,token=key,certificate=(config/'cert.pem').read_text()),f)
+            profile_data=dict(name=socket.gethostname(),host=ip,token=key,certificate=(config/'cert.pem').read_text())
+            if args.action in ('owner','pair'):
+                try:
+                    import re
+                    controllers=subprocess.check_output(['bluetoothctl','list'],timeout=3,text=True)
+                    profile_data['radio']=re.findall(r'Controller ([0-9A-F:]{17})',controllers)
+                except (OSError,subprocess.SubprocessError):
+                    pass
+            json.dump(profile_data,f)
         print(profile)

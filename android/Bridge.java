@@ -15,6 +15,7 @@ import org.json.JSONObject;
 public class Bridge extends Service {
     static volatile boolean running;
     final ExecutorService worker = Executors.newSingleThreadExecutor();
+    final ExecutorService checks=Executors.newSingleThreadExecutor();
     volatile int generation;
     volatile Socket socket;
     String host, token;
@@ -61,6 +62,7 @@ public class Bridge extends Service {
     public void onDestroy() {
         cancel();
         running=false;
+        checks.shutdownNow();
         worker.shutdownNow();
         super.onDestroy();
     }
@@ -85,7 +87,7 @@ public class Bridge extends Service {
     }
 
     JSONObject api(String path,boolean post) throws Exception {
-        HttpsURLConnection c = (HttpsURLConnection)new URL("https://"+host+":8743"+path).openConnection();
+        HttpsURLConnection c = (HttpsURLConnection)Transport.open(this,new URL("https://"+host+":8743"+path));
         c.setRequestProperty("Authorization","Bearer "+token);
         Profiles.secure(this,c);
         c.setInstanceFollowRedirects(false);
@@ -181,7 +183,7 @@ public class Bridge extends Service {
 
     void phoneMic(int job,int serviceId) {
         AudioRecord record=null;
-        try(SSLSocket s=(SSLSocket)Profiles.tls(this,host).createSocket()) {
+        try(SSLSocket s=Transport.audio(this,host)) {
             socket=s;
             if(generation!=job || audio.getMode()!=AudioManager.MODE_NORMAL) return;
             AudioDeviceInfo builtIn=null;
@@ -192,12 +194,13 @@ public class Bridge extends Service {
             record=new AudioRecord(MediaRecorder.AudioSource.MIC,16000,mask,pcm,
                 Math.max(6400,AudioRecord.getMinBufferSize(16000,mask,pcm)*2));
             if(!record.setPreferredDevice(builtIn)) throw new IOException("Ingresso non disponibile");
-            s.connect(new InetSocketAddress(host,8743),4000);
+            s.setTcpNoDelay(true);
             SSLParameters params=s.getSSLParameters();
             params.setEndpointIdentificationAlgorithm("HTTPS");
             s.setSSLParameters(params);
-            s.setSoTimeout(5000);
+            s.setSoTimeout(14000);
             s.startHandshake();
+            s.setSoTimeout(5000);
             OutputStream out=s.getOutputStream();
             DataInputStream in=new DataInputStream(s.getInputStream());
             out.write(("POST /audio/mic HTTP/1.0\r\nHost: "+host+
@@ -250,7 +253,7 @@ public class Bridge extends Service {
         int rate = voice?16000:48000;
         int mask = voice?AudioFormat.CHANNEL_OUT_MONO:AudioFormat.CHANNEL_OUT_STEREO;
         int pcm = AudioFormat.ENCODING_PCM_16BIT;
-        try (SSLSocket s = (SSLSocket)Profiles.tls(this,host).createSocket()) {
+        try (SSLSocket s = Transport.audio(this,host)) {
             socket = s;
             AudioDeviceInfo dest = null;
             for(int i=0;i<24 && generation==job && (dest=find(d,voice))==null;i++) Thread.sleep(250);
@@ -268,20 +271,21 @@ public class Bridge extends Service {
                     !d.getAddress().equalsIgnoreCase(source.getAddress()))
                     throw new IOException("Microfono Bluetooth non disponibile");
             }
-            track = new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder()
+            track = new AudioTrack.Builder().setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(voice?AudioAttributes.USAGE_VOICE_COMMUNICATION:AudioAttributes.USAGE_MEDIA).build())
                 .setAudioFormat(new AudioFormat.Builder().setEncoding(pcm).setSampleRate(rate).setChannelMask(mask).build())
                 .setBufferSizeInBytes(Math.max(rate/2,AudioTrack.getMinBufferSize(rate,mask,pcm)*2)).build();
             if (!track.setPreferredDevice(dest)) throw new IOException("Uscita cuffie non disponibile");
-            int bufferMs=60, under=0, stable=0;
+            int bufferMs=30, under=0, stable=0;
             track.setBufferSizeInFrames(rate*bufferMs/1000);
             track.play();
-            s.connect(new InetSocketAddress(host,8743),4000);
+            s.setTcpNoDelay(true);
             SSLParameters params = s.getSSLParameters();
             params.setEndpointIdentificationAlgorithm("HTTPS");
             s.setSSLParameters(params);
-            s.setSoTimeout(5000);
+            s.setSoTimeout(14000);
             s.startHandshake();
+            s.setSoTimeout(5000);
             OutputStream out = s.getOutputStream();
             DataInputStream input = new DataInputStream(new BufferedInputStream(s.getInputStream()));
             out.write(("POST /audio/"+(voice?"voice":"adaptive")+" HTTP/1.0\r\nHost: "+host+
@@ -290,14 +294,15 @@ public class Bridge extends Service {
             while(!input.readLine().isEmpty()) {}
             byte[] frame = new byte[voice?640:3840];
             int idle = 0;
-            status(job,voice?"Relay Wi-Fi · microfono cuffie attivo":"Relay Wi-Fi · stereo");
+            Future<Boolean> playing=null;
+            status(job,Transport.current.getOrDefault(host,"Rete locale")+(voice?" · microfono cuffie attivo":" · stereo"));
             for(int n=0;generation==job;n++) {
                 if(voice) input.readFully(frame);
                 else decode(input,frame);
                 if(n%50==49) {
                     int now=track.getUnderrunCount();
                     if(now>under) {bufferMs=Math.min(120,bufferMs+20);stable=0;}
-                    else if(++stable>=10) {bufferMs=Math.max(40,bufferMs-10);stable=0;}
+                    else if(++stable>=5) {bufferMs=Math.max(20,bufferMs-5);stable=0;}
                     track.setBufferSizeInFrames(rate*bufferMs/1000);
                     under=now;
                 }
@@ -313,10 +318,15 @@ public class Bridge extends Service {
                     if(mic.read(frame,0,frame.length)!=frame.length) throw new IOException("Microfono interrotto");
                     out.write(frame);
                 }
-                if (!force && n%150==149) {
-                    idle = api("/audio/status",false).getBoolean("playing")?0:idle+1;
-                    if (idle>=4) break;
+                // Never wait for an HTTPS status round trip on the playback thread.
+                if (playing!=null && playing.isDone()) {
+                    try {idle=playing.get()?0:idle+1;}
+                    catch(ExecutionException unavailable){idle=0;}
+                    playing=null;
+                    if(idle>=4)break;
                 }
+                if(!force && n%150==149 && playing==null)
+                    playing=checks.submit(()->api("/audio/status",false).getBoolean("playing"));
             }
         } finally {
             socket=null;

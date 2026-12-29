@@ -15,7 +15,33 @@ import org.json.*;
 
 public class Main extends Activity {
     LinearLayout root, devices;
-    TextView state,summary,nearby;
+    TextView state,summary,nearby,computer;
+    Home home;
+    int selectedPage;
+    @Override public void onBackPressed(){
+        if(home==null)Profiles.choose(this);else super.onBackPressed();
+    }
+    final Drop drop=new Drop(this);
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code==87 && grants.length>0 && grants[0]==0)drop.capture(drop.scan);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out){
+        out.putInt("page",selectedPage);
+        drop.save(out);
+        super.onSaveInstanceState(out);
+    }
+
+    void updateConnection(String message,int color){
+        state.setText(message);
+        state.setTextColor(color);
+    }
+
+    void refreshComputer(){
+        if(token.isEmpty()) Profiles.choose(this);
+        else request("");
+    }
     String[] monitors={};
     JSONObject receiver;
     android.graphics.drawable.GradientDrawable card(int color) {
@@ -34,7 +60,7 @@ public class Main extends Activity {
                 startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
                 return;
             }
-            new AlertDialog.Builder(this).setTitle("Usa "+receiver.getString("name")+" come uscita audio?")
+            new Sheet.Builder(this).setTitle("Usa "+receiver.getString("name")+" come uscita audio?")
                 .setMessage("Conferma il codice Bluetooth sui due dispositivi. Poi scegli il PC tra le uscite multimediali di Android.")
                 .setPositiveButton("Associa",(dialog,which)->{
                     if(!pc.createBond()) Toast.makeText(this,"Associazione non avviata",Toast.LENGTH_LONG).show();
@@ -114,12 +140,12 @@ public class Main extends Activity {
             if(screen){labels.add(on?"Spegni monitor":"Riaccendi monitor");jobs.add(()->request(on?"/screen/off":"/screen/on"));}
             labels.add("Desktop live");jobs.add(()->new Live(this).open());
             labels.add("Ferma audio");jobs.add(()->Auto.stop(this));
-            new AlertDialog.Builder(this).setTitle("Innesto").setItems(labels.toArray(new String[0]),
+            new Sheet.Builder(this).setTitle("Innesto").setItems(labels.toArray(new String[0]),
                 (dialog,i)->jobs.get(i).run()).show();
         }
     }
     void confirmLock(){
-        new AlertDialog.Builder(this).setMessage("Bloccare il PC?")
+        new Sheet.Builder(this).setTitle("Bloccare "+computer.getText()+"?").setMessage("Le app restano aperte. Per tornare al desktop dovrai sbloccare il PC.")
             .setPositiveButton("Blocca",(d,i)->request("/lock")).setNegativeButton("Annulla",null).show();
     }
 
@@ -184,7 +210,7 @@ public class Main extends Activity {
                     }
                     public void afterTextChanged(android.text.Editable s){}
                 });
-                final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Dispositivi audio").setView(panel)
+                final Sheet dialog=new Sheet.Builder(this).setTitle("Dispositivi audio").setView(panel)
                     .setNegativeButton("Chiudi",null).show();
                 dialog.getWindow().setBackgroundDrawable(card(0xff162f30));
                 list.setOnItemClickListener((v,row,index,key)->{
@@ -194,38 +220,41 @@ public class Main extends Activity {
                 });
             });
         CheckBox multi=new CheckBox(this),resume=new CheckBox(this),mic=new CheckBox(this);
-        multi.setText("Multipoint · Mantieni entrambi i collegamenti");
+        multi.setText("Mantieni le cuffie collegate sia al PC sia al telefono");
         multi.setChecked(p.getBoolean("multi_"+id,false));
         multi.setOnCheckedChangeListener((b,on)->p.edit().putBoolean("multi_"+id,on).apply());
         LinearLayout.LayoutParams firstCheck=new LinearLayout.LayoutParams(-1,-2);
         firstCheck.topMargin=dp(6);
         audioPanel.addView(multi,firstCheck);
-        resume.setText("Avvia Auto al riavvio e alla connessione");
+        resume.setText("Sposta le cuffie automaticamente anche dopo il riavvio");
         resume.setChecked(p.getBoolean("resumeAudio",false) && id.equals(p.getString("favorite","")));
         resume.setOnCheckedChangeListener((b,on)->{
             p.edit().putString("favorite",id).putBoolean("resumeAudio",on).apply();
             if(on)startBridge(device,false,false);else Auto.stop(this);
         });
         audioPanel.addView(resume);
-        mic.setText("Includi il microfono via Wi-Fi (qualità voce)");
+        mic.setText("Usa anche il microfono delle cuffie (qualità voce)");
         audioPanel.addView(mic);
-        action(audioPanel,R.drawable.audio,"Avvia Auto","Prova il Bluetooth diretto e passa al Wi-Fi se il PC è fuori portata.",()->startBridge(device,mic.isChecked(),false));
-        action(audioPanel,R.drawable.wifi,"Usa il Wi-Fi","Il telefono rimane collegato e riceve l’audio del PC fino allo stop.",()->startBridge(device,mic.isChecked(),true));
+        action(audioPanel,R.drawable.audio,"Sposta le cuffie automaticamente","Quando il PC riproduce audio, prova a collegargli le cuffie. Altrimenti usa il telefono come ponte.",()->startBridge(device,mic.isChecked(),false));
+        action(audioPanel,R.drawable.wifi,"Ascolta il PC nelle cuffie del telefono","Le cuffie restano collegate al telefono. Per interrompere, tocca Ferma audio e microfono.",()->startBridge(device,mic.isChecked(),true));
     }
 
     void showStatus(JSONObject pc){
+        getPreferences(0).edit().putLong("seen:"+getPreferences(0).getString("host",""),System.currentTimeMillis()).apply();
         updateSwitches(pc);
         desktopActions.setVisibility(pc.optBoolean("portable") || pc.optBoolean("shared") ? View.GONE : View.VISIBLE);
         String host=getPreferences(0).getString("host","");
         String name=pc.optString("hostname",host);
         if(!name.equals(getPreferences(0).getString("name:"+host,"")))
             getPreferences(0).edit().putString("name:"+host,name).apply();
+        Transport.remember(this,host,pc);
         receiver=pc.optJSONObject("bluetooth_receiver");
         JSONArray displays=pc.optJSONArray("monitors");
         monitors=new String[displays==null?0:displays.length()];
         for(int i=0;i<monitors.length;i++)monitors[i]=displays.optString(i);
-        state.setText(pc.optString("hostname","PC")+"  ·  "+(pc.isNull("locked")?"Online":
-            pc.optBoolean("locked")?"Bloccato":"Sbloccato")+"  ·  Schermo "+(pc.isNull("screen_active")?"n/d":pc.optBoolean("screen_active")?"acceso":"spento"));
+        computer.setText(name);
+        updateConnection(Transport.current.getOrDefault(host,"Rete locale")+" · "+(pc.isNull("locked")?"Online":pc.optBoolean("locked")?"Bloccato":"Sbloccato")
+            +(pc.isNull("screen_active")?"":pc.optBoolean("screen_active")?" · Schermo acceso":" · Schermo spento"),0xff8ce6cb);
         JSONObject track=pc.optJSONObject("now_playing"),output=pc.optJSONObject("audio_output");
         String playing=track==null?"Flussi audio · "+list(pc,"audio_apps"):
             "In riproduzione · "+track.optString("title",track.optString("player"))+" · "+list(track,"artist");
@@ -234,7 +263,7 @@ public class Main extends Activity {
         String[] parts={"APP APERTE",list(pc,"open_apps"),"AUDIO"+(output==null?"":"   ·   "+(output.optBoolean("muted")?"MUTO":output.optInt("volume_percent")+"%")),playing.replace("In riproduzione · ","").replace("Flussi audio · ",""),"SISTEMA",stats};
         android.text.SpannableStringBuilder info=new android.text.SpannableStringBuilder();
         for(int i=0;i<parts.length;i++){
-            if(i>0)info.append(i%2==0?"\n\n":"\n");
+            if(i>0)info.append("\n");
             int start=info.length();
             JSONArray apps=pc.optJSONArray("open_apps");
             if(i==1 && apps!=null && apps.length()>0)appendApps(info,apps);
@@ -347,7 +376,8 @@ public class Main extends Activity {
         text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,title.length(),0);
         text.setSpan(new android.text.style.RelativeSizeSpan(.84f),title.length()+1,text.length(),0);
         text.setSpan(new android.text.style.ForegroundColorSpan(0xffbdd4d2),title.length()+1,text.length(),0);
-        b.setText(text);
+        b.setTag(text);
+        styleAction(b);
         android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
         bg.setColor(0xff162f30);
         bg.setCornerRadius(dp(15));
@@ -358,7 +388,102 @@ public class Main extends Activity {
         lp.topMargin=dp(10);
         parent.addView(b,lp);
     }
+    boolean compact;
     TextView feedback;
+
+    void collectActions(View view,java.util.List<Button> result){
+        if(view.getVisibility()!=View.VISIBLE)return;
+        if(view instanceof Button && view.getTag() instanceof android.text.SpannableString)
+            result.add((Button)view);
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)collectActions(group.getChildAt(i),result);
+        }
+    }
+
+    void styleAction(Button button){
+        CharSequence full=(CharSequence)button.getTag();
+        button.setText(compact?full.subSequence(0,full.toString().indexOf('\n')):full);
+        int vertical=dp(compact?9:14);
+        button.setPadding(dp(16),vertical,dp(16),vertical);
+        button.setMinHeight(dp(48));
+        button.setTooltipText(compact?full:null);
+    }
+
+    void findAction(LinearLayout[] pages,LinearLayout tabs,String[] names,ScrollView scroll){
+        Dialog dialog=new Dialog(this);
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16),dp(12),dp(16),dp(12));
+        box.setBackground(card(0xff102526));
+        EditText query=new EditText(this);
+        query.setHint("Cerca un comando");
+        query.setSingleLine();
+        box.addView(query);
+        ScrollView results=new ScrollView(this);
+        LinearLayout rows=new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        results.addView(rows);
+        box.addView(results,new LinearLayout.LayoutParams(-1,0,1));
+        TextView empty=new TextView(this);
+        empty.setText("Nessun comando trovato");
+        empty.setPadding(0,dp(20),0,dp(20));
+        rows.addView(empty);
+        for(int i=0;i<pages.length;i++){
+            int page=i;
+            java.util.List<Button> actions=new java.util.ArrayList<>();
+            for(int j=0;j<pages[i].getChildCount();j++)collectActions(pages[i].getChildAt(j),actions);
+            for(Button target:actions){
+                String full=target.getTag().toString();
+                TextView row=new TextView(this);
+                row.setText(names[i]+"  ·  "+full.split("\\n",2)[0]);
+                row.setTextSize(16);
+                row.setTextColor(0xffdef5ef);
+                row.setTag((names[i]+" "+full).toLowerCase(java.util.Locale.ITALIAN));
+                row.setBackgroundResource(android.R.drawable.list_selector_background);
+                row.setPadding(dp(4),dp(14),dp(4),dp(14));
+                row.setMinHeight(dp(48));
+                row.setOnClickListener(v->{
+                    dialog.dismiss();
+                    tabs.getChildAt(page).performClick();
+                    scroll.post(()->{
+                        if(!target.isShown())return;
+                        Rect rect=new Rect();
+                        target.getDrawingRect(rect);
+                        scroll.offsetDescendantRectToMyCoords(target,rect);
+                        scroll.scrollTo(0,rect.top-dp(56));
+                        target.setPressed(true);
+                        target.postDelayed(()->target.setPressed(false),750);
+                    });
+                });
+                rows.addView(row);
+            }
+        }
+        empty.setVisibility(rows.getChildCount()==1?View.VISIBLE:View.GONE);
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            public void afterTextChanged(android.text.Editable s){}
+            public void onTextChanged(CharSequence s,int a,int b,int c){
+                String term=s.toString().trim().toLowerCase(java.util.Locale.ITALIAN);
+                boolean any=false;
+                for(int i=1;i<rows.getChildCount();i++){
+                    View row=rows.getChildAt(i);
+                    boolean match=row.getTag().toString().contains(term);
+                    row.setVisibility(match?View.VISIBLE:View.GONE);
+                    any|=match;
+                }
+                empty.setVisibility(any?View.GONE:View.VISIBLE);
+                results.scrollTo(0,0);
+            }
+        });
+        dialog.setContentView(box);
+        Window w=dialog.getWindow();
+        w.setBackgroundDrawableResource(android.R.color.transparent);
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        query.requestFocus();
+        dialog.show();
+        w.setLayout((int)(getResources().getDisplayMetrics().widthPixels*.94),-1);
+    }
     boolean busy;
 
     BluetoothDevice authorized(String id) {
@@ -441,8 +566,34 @@ public class Main extends Activity {
         });
     }
 
+    void importAdbProfile() {
+        File file=new File(getExternalFilesDir(null),"pairing.json");
+        if(!file.isFile())return;
+        boolean imported=false;
+        try(InputStream in=new FileInputStream(file)){
+            JSONObject profile=new JSONObject(new String(in.readNBytes(16384),"UTF-8"));
+            String host=profile.getString("host");
+            Profiles.save(this,host,profile.getString("token"),profile.getString("certificate"));
+            getPreferences(0).edit().putString("name:"+host,profile.optString("name",host)).apply();
+            Transport.remember(this,host,profile);
+            Profiles.prefs(this).edit().putString("host",host).putBoolean("home",false)
+                .putBoolean("resumeAudio",false).commit();
+            imported=true;
+        }catch(Exception ignored){
+        }finally{
+            file.delete();
+        }
+        if(imported){
+            try{
+                new File(file.getParentFile(),"pairing-imported").createNewFile();
+            }catch(Exception ignored){}
+            Toast.makeText(this,"PC associato da Innesto sul computer",Toast.LENGTH_LONG).show();
+        }
+    }
+
     public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
+        importAdbProfile();
         SharedPreferences prefs = getPreferences(0);
         try {
             if(prefs.contains("token"))Profiles.save(this,prefs.getString("host",""),prefs.getString("token",""),null);
@@ -453,54 +604,145 @@ public class Main extends Activity {
         scroll.setBackgroundColor(0xff0c191b);
         root = new LinearLayout(this);
         root.setOrientation(1);
-        root.setPadding(dp(18),dp(34),dp(18),dp(24));
+        root.setPadding(dp(18),dp(16),dp(18),dp(24));
         scroll.addView(root);
         LinearLayout window=new LinearLayout(this);
         window.setOrientation(1);
         window.setBackgroundColor(0xff0c191b);
         window.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            window.setOnApplyWindowInsetsListener((view,insets)->{
+                Insets bars=insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });
+        }
         setContentView(window);
-        TextView heading=label("Innesto",30,Color.WHITE);
-        heading.setPadding(0,dp(6),0,dp(2));
-        state = label("Connessione…",16,0xff8ce6cb);
-        state.setPadding(0,dp(2),0,dp(4));
-        state.setOnClickListener(v -> request(""));
-        action(root,R.drawable.monitor,"Cambia PC","Scegli un computer o associa un nuovo PC.",()->Profiles.choose(this));
+        if((token.isEmpty() || prefs.getBoolean("home",false)) &&
+                (bundle!=null || token.isEmpty() || Intent.ACTION_MAIN.equals(getIntent().getAction()) || getIntent().getAction()==null)){
+            home=new Home(this,root);
+            return;
+        }
+        compact=prefs.getBoolean("compact",false);
+        LinearLayout toolbar=new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        window.addView(toolbar,0);
+        toolbar.setPadding(dp(12),0,dp(12),0);
+        ImageButton house=new ImageButton(this);
+        house.setImageResource(R.drawable.home);
+        house.setColorFilter(0xff8ce6cb);
+        house.setBackgroundResource(android.R.drawable.list_selector_background);
+        house.setContentDescription("Home · Tutti i PC");
+        house.setOnClickListener(v->Profiles.choose(this));
+        toolbar.addView(house,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        TextView heading=new TextView(this);
+        heading.setText("Innesto");
+        heading.setTextSize(28);
+        heading.setTextColor(Color.WHITE);
+        toolbar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton density=new ImageButton(this),search=new ImageButton(this);
+        for(ImageButton tool:new ImageButton[]{density,search}){
+            tool.setColorFilter(0xff8ce6cb);
+            tool.setBackgroundResource(android.R.drawable.list_selector_background);
+            toolbar.addView(tool,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        }
+        density.setImageResource(R.drawable.grid);
+        search.setImageResource(android.R.drawable.ic_menu_search);
+        search.setContentDescription("Cerca comandi");
+        search.setTooltipText(search.getContentDescription());
+        heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        toolbar.setPadding(dp(10),dp(4),dp(14),0);
+        heading.setAccessibilityHeading(true);
+        LinearLayout profile=new LinearLayout(this);
+        profile.setGravity(Gravity.CENTER_VERTICAL);
+        profile.setBackground(card(0xff183936));
+        profile.setPadding(dp(12),dp(6),dp(8),dp(6));
+        root.addView(profile);
+        LinearLayout details=new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
+        details.setMinimumHeight(dp(56));
+        details.setGravity(Gravity.CENTER_VERTICAL);
+        details.setOnClickListener(v->Profiles.choose(this));
+        details.setTooltipText("Cambia o associa PC");
+        details.setBackgroundResource(android.R.drawable.list_selector_background);
+        profile.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+        computer=new TextView(this);
+        String host=prefs.getString("host","");
+        computer.setText(token.isEmpty()?"Associa un PC":prefs.getString("name:"+host,host));
+        computer.setSingleLine();
+        computer.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        computer.setTextColor(Color.WHITE);
+        computer.setTextSize(18);
+        computer.setTypeface(Typeface.DEFAULT_BOLD);
+        computer.setCompoundDrawablesWithIntrinsicBounds(R.drawable.monitor,0,0,0);
+        computer.setCompoundDrawablePadding(dp(8));
+        details.addView(computer);
+        state=new TextView(this);
+        state.setTextSize(14);
+        state.setPadding(0,dp(4),0,dp(4));
+        details.addView(state);
+        ImageButton refresh=new ImageButton(this);
+        refresh.setImageResource(R.drawable.refresh);
+        refresh.setColorFilter(0xff8ce6cb);
+        refresh.setBackgroundResource(android.R.drawable.list_selector_background);
+        refresh.setContentDescription("Aggiorna stato e dispositivi");
+        refresh.setTooltipText(refresh.getContentDescription());
+        refresh.setOnClickListener(v->refreshComputer());
+        profile.addView(refresh,new LinearLayout.LayoutParams(dp(48),dp(48)));
         LinearLayout content=root;
         LinearLayout tabs=new LinearLayout(this);
         tabs.setGravity(Gravity.CENTER);
         tabs.setPadding(dp(10),dp(6),dp(10),dp(12));
         tabs.setElevation(dp(10));
         tabs.setBackgroundColor(0xff0c191b);
-        LinearLayout[] pages=new LinearLayout[3];
-        String[] names={"PC","Audio","Automazioni"};
-        int[] tabIcons={R.drawable.monitor,R.drawable.audio,R.drawable.bolt};
+        LinearLayout[] pages=new LinearLayout[4];
+        String[] names={"PC","Audio","Automazioni","Scambio"};
+        int[] tabIcons={R.drawable.monitor,R.drawable.audio,R.drawable.bolt,R.drawable.wifi};
         for(int i=0;i<pages.length;i++){
             int index=i;
             pages[i]=new LinearLayout(this);
             pages[i].setOrientation(1);
             content.addView(pages[i]);
             navButton(tabs,names[i],tabIcons[i],()->{
+                selectedPage=index;
                 for(int j=0;j<pages.length;j++){
                     pages[j].setVisibility(j==index?View.VISIBLE:View.GONE);
                     paintTab((LinearLayout)tabs.getChildAt(j),j==index);
                 }
                 scroll.scrollTo(0,0);
             });
-            tabs.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0,dp(64),i==2?1.55f:1));
+            tabs.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0,dp(64),i==2?1.85f:i==3?1.4f:1));
         }
         window.addView(tabs,new LinearLayout.LayoutParams(-1,-2));
-        tabs.getChildAt(0).performClick();
+        tabs.getChildAt(bundle==null?0:bundle.getInt("page",0)).performClick();
         root=pages[0];
         summary=label("Lettura stato…",15,0xffd5e8e4);
-        summary.setLineSpacing(dp(6),1);
+        search.setOnClickListener(v->findAction(pages,tabs,names,scroll));
+        Runnable applyDensity=()->{
+            density.setContentDescription(compact?"Mostra descrizioni":"Vista compatta");
+            density.setTooltipText(density.getContentDescription());
+            density.setColorFilter(compact?Color.WHITE:0xff8ce6cb);
+            summary.setLineSpacing(dp(compact?1:3),1);
+            java.util.List<Button> actions=new java.util.ArrayList<>();
+            for(LinearLayout page:pages)
+                for(int j=0;j<page.getChildCount();j++)collectActions(page.getChildAt(j),actions);
+            for(Button action:actions)styleAction(action);
+        };
+        applyDensity.run();
+        density.setOnClickListener(v->{
+            compact=!compact;
+            prefs.edit().putBoolean("compact",compact).apply();
+            applyDensity.run();
+            Toast.makeText(this,compact?"Vista compatta":"Descrizioni visibili",Toast.LENGTH_SHORT).show();
+        });
         summary.setBackground(card(0xff132b2d));
         summary.setPadding(dp(16),dp(14),dp(16),dp(14));
         LinearLayout.LayoutParams summaryLp=new LinearLayout.LayoutParams(-1,-2);
         summaryLp.topMargin=dp(10);
         summary.setLayoutParams(summaryLp);
         state.setTypeface(Typeface.DEFAULT_BOLD);
-        summary.setOnClickListener(v->request(""));
+        summary.setOnClickListener(v->refreshComputer());
         mediaBar=new LinearLayout(this);
         LinearLayout.LayoutParams mediaLp=new LinearLayout.LayoutParams(-1,-2);
         mediaLp.topMargin=dp(10);
@@ -527,19 +769,32 @@ public class Main extends Activity {
         root.addView(switches);
         desktopActions=new LinearLayout(this);
         desktopActions.setOrientation(1);
+        desktopActions.setVisibility(View.GONE);
         root.addView(desktopActions);
         action(desktopActions,R.drawable.photo,"Guarda un’istantanea","Mostra tutti i monitor. Aggiorna quando vuoi.",this::showPreview);
         action(desktopActions,R.drawable.live,"Controlla il desktop","Video in diretta, touchpad e tastiera sul telefono.",() -> new Live(this).open());
+        action(desktopActions,R.drawable.monitor,"Secondo schermo","Estendi la scrivania GNOME sul telefono, a tutto schermo in orizzontale.",()->{
+            Live live=new Live(this);
+            live.monitor="@virtual";
+            live.inputEnabled=false;
+            live.show();
+        });
         action(desktopActions,R.drawable.photo,"Videocamera per il PC","Trasmette solo mentre questa finestra è aperta. Avvia il ricevitore Innesto Camera sul PC.",()->new CameraFeed(this).open());
+
+        LinearLayout bluetoothSection=new LinearLayout(this);
+        bluetoothSection.setOrientation(LinearLayout.VERTICAL);
+        root.addView(bluetoothSection);
+        root=bluetoothSection;
+        if(token.isEmpty())root.setVisibility(View.GONE);
         label("Bluetooth",24,Color.WHITE);
         feedback = label("Tocca la destinazione. Innesto scollega la periferica dall’altro dispositivo.",15,0xffb5c8ca);
         feedback.setPadding(0,0,0,dp(6));
         devices = new LinearLayout(this);
         devices.setOrientation(1);
         root.addView(devices);
-        if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)
+        if (Build.VERSION.SDK_INT>=31 && !token.isEmpty() && checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0)
             requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, 1);
-        action(root,R.drawable.refresh,"Aggiorna dispositivi","Rileggi lo stato del PC e le connessioni Bluetooth.",() -> request(""));
+        action(root,R.drawable.refresh,"Aggiorna dispositivi","Aggiorna le connessioni Bluetooth del PC.",this::refreshComputer);
         root=pages[1];
         label("Dal telefono al PC",20,Color.WHITE);
         action(root,R.drawable.bt,"Ascolta il telefono sul PC","Associa il PC via Bluetooth, poi sceglilo come uscita audio Android.",this::pairAudio);
@@ -550,12 +805,12 @@ public class Main extends Activity {
         populateAudio();
         label("Microfono",20,Color.WHITE);
         action(root,R.drawable.mic,"Usa il telefono come microfono","Sul PC scegli InnestoMic come ingresso. Sostituisce il relay in corso.",() -> startBridge(null,true,true));
-        action(root,R.drawable.stop,"Ferma audio e microfono","Interrompe il collegamento e sospende Auto fino al prossimo avvio.",() -> Auto.stop(this));
+        action(root,R.drawable.stop,"Ferma audio e microfono","Interrompe il collegamento e sospende il cambio automatico delle cuffie.",() -> Auto.stop(this));
         root=pages[2];
         nearby=label("Ricerca nella rete locale…",16,0xff8ce6cb);
         nearby.setPadding(0,dp(16),0,dp(2));
         action(root,R.drawable.stop,"Pausa collegamento","Ferma audio e prossimità e sospende i comandi su questo telefono.",()->{
-            new AlertDialog.Builder(this).setTitle("Sospendi Innesto").setItems(
+            new Sheet.Builder(this).setTitle("Sospendi Innesto").setItems(
                 new String[]{"15 minuti","30 minuti","1 ora","2 ore","Riprendi adesso"},(d,i)->{
                     long duration=new int[]{15,30,60,120,0}[i]*60000L;
                     if(duration>0){
@@ -601,6 +856,14 @@ public class Main extends Activity {
             getSystemService(StatusBarManager.class).requestAddTileService(
                 new ComponentName(this,Quick.class),"Innesto",android.graphics.drawable.Icon.createWithResource(this,
                     android.R.drawable.ic_menu_view),getMainExecutor(),result -> {}));
+        root=pages[3];
+        drop.build(bundle);
+        String incoming=getIntent().getAction();
+        if(bundle==null && !token.isEmpty() && (Intent.ACTION_SEND.equals(incoming) ||
+                "it.brusegan.innesto.FOTO".equals(incoming)||"it.brusegan.innesto.SCAN".equals(incoming))){
+            tabs.getChildAt(3).performClick();
+            drop.incoming(getIntent());
+        }
         quickPending="it.brusegan.innesto.QUICK".equals(getIntent().getAction());
     }
     void startBridge(BluetoothDevice d, boolean voice, boolean force) {
@@ -621,24 +884,27 @@ public class Main extends Activity {
     }
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        drop.result(code,result,data);
         if(code!=71 || result!=RESULT_OK || data==null)return;
         try(InputStream in=getContentResolver().openInputStream(data.getData())){
             JSONObject p=new JSONObject(new String(in.readNBytes(16384),"UTF-8"));
             Profiles.save(this,p.getString("host"),p.getString("token"),p.getString("certificate"));
             String host=p.getString("host");
             getPreferences(0).edit().putString("name:"+host,p.optString("name",host)).apply();
+            Transport.remember(this,host,p);
             Profiles.activate(this,host);
         }catch(Exception e){Toast.makeText(this,"Profilo non valido o IP già presente",1).show();}
     }
     protected void onStart(){
         super.onStart();
+        if(home!=null)return;
         nearby.setText("Profili locali · TLS 1.3");
     }
 
     final Handler refreshHandler=new Handler(Looper.getMainLooper());
     final Runnable refreshStatus=new Runnable(){
         public void run(){
-            if(!hasWindowFocus() || !summary.isShown() || busy || Auto.paused(Main.this)) {
+            if(!hasWindowFocus() || !state.isShown() || busy || Auto.paused(Main.this)) {
                 refreshHandler.postDelayed(this,10000);
                 return;
             }
@@ -649,7 +915,7 @@ public class Main extends Activity {
                 runOnUiThread(()->{
                     if(isDestroyed() || !resumed)return;
                     if(updated!=null)showStatus(updated);
-                    else offline();
+                    else {offline();if(!Auto.paused(Main.this))Profiles.choose(Main.this);}
                     refreshHandler.removeCallbacks(this);
                     refreshHandler.postDelayed(this,10000);
                 });
@@ -660,18 +926,28 @@ public class Main extends Activity {
     void offline(){
         lastSwitches="";
         switches.removeAllViews();
-        state.setText(Auto.paused(this)?"In pausa fino alle "+android.text.format.DateFormat.format("HH:mm",getPreferences(0).getLong("until",0))+" · Automazioni per riprendere":"PC non raggiungibile · Tocca per riprovare");
-        summary.setText("Stato non disponibile");
+        boolean paused=Auto.paused(this);
+        updateConnection(token.isEmpty()?"Nessun computer associato":paused?"In pausa fino alle "+
+            android.text.format.DateFormat.format("HH:mm",getPreferences(0).getLong("until",0)):"PC non raggiungibile",0xffffcb86);
+        summary.setText(token.isEmpty()?"Tocca per associare il primo computer.":paused?
+            "Apri Automazioni per riprendere la connessione.":"Verifica che il PC sia acceso e in rete. Tocca per riprovare.");
+        devices.removeAllViews();
+        desktopActions.setVisibility(View.GONE);
         receiver=null;
         mediaBar.setVisibility(View.GONE);
     }
     protected void onResume() {
         super.onResume();
         resumed=true;
+        if(home!=null){home.refresh();return;}
         request("");
         refreshHandler.postDelayed(refreshStatus,5000);
     }
-    protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
+    protected void onDestroy() { drop.queue.shutdownNow(); worker.shutdownNow(); super.onDestroy(); }
+    @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if(home!=null)home.render();
+    }
 
     Dialog previewDialog;
     void showPreview() {
@@ -730,13 +1006,14 @@ public class Main extends Activity {
     }
     protected void onPause() {
         resumed=false;
+        if(home!=null)home.pause();
         refreshHandler.removeCallbacks(refreshStatus);
         if (previewDialog != null) previewDialog.dismiss();
         super.onPause();
     }
     HttpURLConnection connection(String path) throws IOException {
         if(token.isEmpty() || Auto.paused(this))throw new IOException("Pausa");
-        HttpURLConnection c = (HttpURLConnection)new URL(url+path).openConnection();
+        HttpURLConnection c = (HttpURLConnection)Transport.open(this,new URL(url+path));
         Profiles.secure(this,c);
         c.setInstanceFollowRedirects(false);
         c.setRequestProperty("Authorization","Bearer "+token);
@@ -753,7 +1030,8 @@ public class Main extends Activity {
         } finally { c.disconnect(); }
     }
     void request(String path) {
-        state.setText("Connessione…");
+        if(token.isEmpty() || Auto.paused(this)){ offline(); return; }
+        updateConnection(path.isEmpty()?"Aggiornamento…":"Invio comando…",0xffc7dad6);
         worker.execute(() -> {
             try {
                 if (!path.isEmpty()) api(path,true);
@@ -800,8 +1078,15 @@ public class Main extends Activity {
                 });
             } catch(Exception e) {
                 runOnUiThread(()->{
-                    if(path.isEmpty())offline();
-                    else Toast.makeText(this,"Comando non disponibile",Toast.LENGTH_SHORT).show();
+                    if(isDestroyed())return;
+                    if(path.isEmpty()){
+                        offline();
+                        if(resumed && !Auto.paused(this) && !busy)Profiles.choose(this);
+                    }
+                    else {
+                        Toast.makeText(this,"Impossibile confermare il comando",Toast.LENGTH_SHORT).show();
+                        request("");
+                    }
                 });
             }
         });

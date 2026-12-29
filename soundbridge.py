@@ -92,7 +92,7 @@ def mic_only(handler):
             stack.enter_context(module('module-remap-source','master=innesto_return.monitor',
                 'source_name=innesto_mic','channels=1','source_properties=device.description=InnestoMic'))
             mic = stack.enter_context(process('pacat','-p','-d','innesto_return',
-                '--client-name=InnestoMic','--raw','--format=s16le','--rate=16000','--channels=1','--latency-msec=40'))
+                '--client-name=InnestoMic','--raw','--format=s16le','--rate=16000','--channels=1','--latency-msec=20'))
             handler.connection.settimeout(4)
             handler.send_response(200)
             handler.send_header('Connection','close')
@@ -118,7 +118,7 @@ def stream(handler, voice, adaptive=False):
             rate = 16000 if voice else 48000
             channels = 1 if voice else 2
             fmt = ['--raw', '--format=s16le', '--rate='+str(rate),
-                   '--channels='+str(channels), '--latency-msec=40']
+                   '--channels='+str(channels), '--latency-msec=20']
             stack.enter_context(module('module-null-sink', 'sink_name=innesto_phone',
                                        'sink_properties=device.description=Innesto', 'rate='+str(rate),
                                        'channels='+str(channels)))
@@ -154,9 +154,12 @@ def stream(handler, voice, adaptive=False):
                             return
                         data += more
                     if adaptive and count % 50 == 0:
-                        info = handler.connection.getsockopt(socket.IPPROTO_TCP,socket.TCP_INFO,104)
-                        rtt = struct.unpack_from('=I',info,68)[0]
-                        compact = rtt > (35000 if compact else 75000)
+                        if getattr(handler.connection, 'family', None) == socket.AF_UNIX:
+                            compact = True
+                        else:
+                            info = handler.connection.getsockopt(socket.IPPROTO_TCP,socket.TCP_INFO,104)
+                            rtt = struct.unpack_from('=I',info,68)[0]
+                            compact = rtt > (35000 if compact else 75000)
                     count += 1
                     handler.wfile.write(packet(data,compact) if adaptive else data)
                     if voice:

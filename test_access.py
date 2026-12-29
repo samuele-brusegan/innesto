@@ -27,11 +27,11 @@ class AccessTests(TestCase):
     @patch('access.subprocess.run')
     @patch('access.next_attempt',0)
     @patch('access.subprocess.check_output')
-    @patch('pam.pam')
-    def test_failed_auth(self,pam,session,run):
+    @patch('access.pam_check')
+    def test_failed_auth(self,pam_check,session,run):
         session.return_value=f'User={access.os.getuid()}\nActive=yes\nLockedHint=yes\nId=1'
-        pam.return_value.authenticate.return_value=False
+        pam_check.return_value=False
         self.assertFalse(access.unlock('test-only'))
         self.assertFalse(access.unlock('test-only'))
-        pam.return_value.authenticate.assert_called_once()
+        pam_check.assert_called_once()
         run.assert_not_called()

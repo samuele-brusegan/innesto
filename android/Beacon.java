@@ -28,7 +28,7 @@ public class Beacon extends Service {
     }
     String api(boolean post,boolean enable) throws Exception {
         SharedPreferences p=getSharedPreferences("Main",0);
-        HttpsURLConnection c=(HttpsURLConnection)new URL("https://"+p.getString("host","")+":8743/proximity").openConnection();
+        HttpsURLConnection c=(HttpsURLConnection)Transport.open(this,new URL("https://"+p.getString("host","")+":8743/proximity"));
         Profiles.secure(this,c);
         c.setRequestProperty("Authorization","Bearer "+Profiles.token(this));
         c.setInstanceFollowRedirects(false);

@@ -1,130 +1,362 @@
 # Innesto
 
-Controllo di una sessione GNOME da Android e via HTTPS. Il pannello desktop usa GSConnect per i dispositivi associati. Il servizio HTTPS controlla direttamente il PC su cui gira, anche a pannello chiuso.
+**Controlla una sessione GNOME dal telefono Android, in rete locale o via Bluetooth.**
 
-## Associa un PC
+Innesto collega PC e telefono senza passare da un cloud: un servizio HTTPS TLS 1.3 sul PC, un'app Android e un companion desktop per controllare il telefono dal computer. Il progetto è pensato per GNOME/Wayland, con trasporto Bluetooth RFCOMM come alternativa alla rete locale.
 
-Sul computer, avvia l'agente e poi esegui `python3 access.py pair` (oppure `python access.py pair` su Windows). Il comando stampa il percorso del file di associazione. Trasferisci il file in privato sul telefono e, nella scheda PC, scegli **Cambia PC → Associa PC da file**. L'app seleziona il nuovo computer appena importato. Usa lo stesso menu per tornare agli altri PC.
+<p align="center">
+  <img src="docs/screenshots/android-home.png" width="210" alt="Schermata Android con l'elenco dei PC">
+  <img src="docs/screenshots/android-pc.png" width="210" alt="Controllo del PC da Android">
+  <img src="docs/screenshots/android-scambio.png" width="210" alt="Scambio file tra Android e PC">
+</p>
 
-Il file contiene il certificato del server e il token del proprietario. Elimina le copie dopo l'importazione. Per un accesso familiare limitato usa i profili qui sotto.
+<p align="center">
+  <img src="docs/screenshots/desktop-panoramica.png" width="760" alt="Applicazione desktop Innesto">
+</p>
 
-## Computer e familiari
+## Indice
 
-Ogni server usa il proprio indirizzo IPv4, certificato e token. Dalla cartella del progetto sul computer da collegare genera il file adatto.
+- [Funzioni principali](#funzioni-principali)
+- [Installazione rapida](#installazione-rapida)
+- [Prima associazione](#prima-associazione)
+- [Come funziona](#come-funziona)
+- [Uso](#uso)
+- [Sicurezza](#sicurezza)
+- [API locale](#api-locale)
+- [Sviluppo](#sviluppo)
+- [Risoluzione dei problemi](#risoluzione-dei-problemi)
 
-- `python3 access.py owner` esporta il profilo completo del proprietario, solo per il tuo telefono personale.
-- `python3 access.py grant cucina --role media` concede stato ridotto e controlli multimediali per 30 giorni. Con `--role status` concede solo la lettura. Sono visibili i metadati dei lettori anche a PC bloccato. Niente desktop, password, elenco app, camera, Bluetooth o blocco. Usa nomi distinti per ciascuna persona e dispositivo.
-- `python3 access.py list` mostra le autorizzazioni e `python3 access.py revoke cucina` revoca quella specifica. Riemettere un profilo con lo stesso nome invalida il precedente.
+## Funzioni principali
 
-Il JSON contiene un segreto in chiaro. Trasferiscilo via USB privata o un canale cifrato, importalo da **Automazioni → Cambia PC** e cancella le copie. Non condividere il profilo owner. Sul telefono i token sono cifrati con Android Keystore. Un solo profilo per IPv4. Il cambio ferma l'audio automatico. Usa utenti Android separati se lo stesso telefono è condiviso. La pausa sospende i comandi Innesto del telefono per 15, 30, 60 o 120 minuti. Non disassocia GSConnect o il Bluetooth di sistema. Riavvia l'audio manualmente alla fine della pausa.
+| Area | Cosa puoi fare |
+| --- | --- |
+| **Controllo PC** | Bloccare e sbloccare la sessione, spegnere o riaccendere i monitor, vedere stato, app aperte, CPU, RAM e riproduzione multimediale. |
+| **Desktop remoto** | Controllare un monitor GNOME/Wayland oppure creare un monitor virtuale da usare come secondo schermo orizzontale sul telefono. |
+| **File e testo** | Inviare file fino a 256 MiB nelle due direzioni, ricevere testo, link, appunti, immagini, foto e scansioni PDF. |
+| **Audio** | Spostare cuffie Bluetooth tra telefono e PC, inoltrare l'audio del PC, usare il microfono del telefono o delle cuffie e usare il PC come vivavoce. |
+| **Telefono dal PC** | Aprire e controllare lo schermo Android con scrcpy, far squillare il telefono, aprire notifiche, messaggi, tastierino e hotspot. |
+| **Automazioni** | Widget Android, comandi rapidi, sincronizzazione Non disturbare, copia periodica di una cartella e blocco di prossimità BLE. |
+| **Multi-PC** | Associare più computer, scegliere quello attivo e usare Wi-Fi con fallback Bluetooth oppure solo Bluetooth. |
 
-## Schermi, sicurezza e videocamera
+Alcune funzioni avanzate richiedono componenti specifici: Mutter/GNOME Wayland per desktop live e monitor virtuale, BlueZ per RFCOMM e periferiche Bluetooth, PipeWire/PulseAudio per l'audio, ADB autorizzato per controllare Android dal PC.
 
-Apri Controlla il desktop e scegli il monitor GNOME. Per cambiarlo chiudi e riapri la vista. L'API usa X-Monitor con un connettore elencato in GET /status. Spegni e riaccendi restano globali.
+## Installazione rapida
 
-Lo sblocco richiede il token owner e la password dell'utente Linux attivo. Richiede python3-pam e logind. La password transita nel canale TLS, viene verificata da PAM sul computer e non viene registrata dal server. Massimo un tentativo ogni 10 secondi. Il salvataggio facoltativo sul telefono usa AES-GCM e biometria forte per ogni operazione. La biometria può essere diversa dall'impronta. Usa solo profili di PC fidati.
+L'installer è un singolo file autoestraente per Linux x86-64, simile nell'uso a un AppImage ma orientato all'installazione di un servizio utente. Non richiede root per l'installazione di Innesto; l'eventuale installazione dei pacchetti di sistema usa `sudo` solo dopo conferma.
 
-Apri **Videocamera per il PC**, concedi il permesso e riapri la funzione. Sul PC esegui `python3 video.py --view` per vedere il flusso o cattura la finestra con OBS. Se esiste già un dispositivo v4l2loopback dedicato, sostituisci VIDEO con il suo percorso in `python3 video.py | ffmpeg -f mjpeg -framerate 8 -i pipe:0 -vf format=yuv420p -f v4l2 VIDEO`. La fotocamera posteriore trasmette solo in primo piano. È un ingresso video MJPEG, non un driver di sistema. Nessuna registrazione su disco. La modalità multipoint va abilitata solo sugli accessori compatibili. Il firmware decide quale sorgente riprodurre.
+### Scarica o costruisci il pacchetto
 
-## Agente portabile sperimentale
-
-Su una macchina diversa, con Python 3, psutil e cryptography, copia portable.py e access.py. Avvia `python portable.py IP_DEL_PC` una volta e poi `python portable.py`. Usa il profilo owner generato da access.py. Richiede una rete privata. Supporta stato e blocco su Windows e Linux con logind. Monitor via Win32 o X11 con xset. Nessun supporto universale per compositor Wayland, desktop live, audio o sblocco in questo agente. Android TV ha una voce launcher sperimentale. Usa profili limitati sulle TV condivise.
-
-## Installazione su GNOME
-
-Servono Python 3 con PyGObject, GTK 4, Mutter, GSConnect, OpenSSL, BlueZ e systemd utente. Il servizio presuppone il checkout in ~/agent/innesto. Sostituisci l'indirizzo con quello del PC e riservalo sul router.
+Se è disponibile una release, scarica `Innesto-linux-x86_64-vX.Y.Z.run` e il relativo file `.sha256`. Per costruirlo dal repository:
 
 ```bash
-cd ~/agent/innesto
-install -d -m 700 ~/.config/innesto
-echo INNESTO_IP=192.168.1.2 > ~/.config/innesto/network
-systemctl --user enable --now "$PWD/innesto.service"
-python3 innesto.py
+git clone https://github.com/samuele-brusegan/innesto.git
+cd innesto
+bash packaging/build-release.sh
 ```
 
-Per autorizzare comandi via GSConnect spunta il dispositivo nel pannello. Revocali prima di spostare il file. I comandi preesistenti di GSConnect restano indipendenti.
+L'artifact viene creato in `dist/`, ad esempio `dist/Innesto-linux-x86_64-v0.2.0.run`.
 
-## API
+### Installa sul PC
+
+```bash
+chmod +x Innesto-linux-x86_64-v*.run
+./Innesto-linux-x86_64-v*.run
+```
+
+L'installer:
+
+1. verifica le dipendenze e, su Debian/Ubuntu, propone di installarle con `apt`;
+2. copia il programma in `~/.local/share/innesto/app`;
+3. installa il client desktop nel menu applicazioni e lo script **Invia con Innesto** per Nautilus;
+4. crea certificato e token in `~/.config/innesto`;
+5. scrive e avvia il servizio utente `innesto.service`;
+6. genera un profilo privato di associazione;
+7. copia `Innesto.apk` nella cartella Scaricati oppure, se è collegato un solo telefono ADB autorizzato, propone installazione e associazione automatiche.
+
+Opzioni utili:
+
+| Opzione | Effetto |
+| --- | --- |
+| `--ip 192.168.1.20` | usa un IPv4 specifico nel certificato TLS |
+| `--yes` | accetta le risposte predefinite |
+| `--skip-deps` | non verificare né installare le dipendenze |
+| `--no-adb` | non proporre l'installazione Android via ADB |
+| `--adb SERIALE` | sceglie il dispositivo quando più telefoni sono collegati |
+| `--no-service` | installa senza avviare systemd utente |
+| `--regenerate-cert` | rigenera il certificato se l'indirizzo IP è cambiato |
+
+L'indirizzo IP è incluso nel certificato TLS. È consigliabile riservare l'IP del PC nel router.
+
+### Dipendenze su Debian/Ubuntu
+
+L'installer propone questi pacchetti quando mancano:
+
+```bash
+sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 \
+  python3-psutil python3-pil bluez openssl curl tar ca-certificates \
+  gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+  pulseaudio-utils zenity wl-clipboard gnome-screenshot \
+  gnome-shell-extension-gsconnect
+```
+
+Su altre distribuzioni installa i pacchetti equivalenti. Rust, Cargo e Android SDK servono solo per compilare il pacchetto, non per installare un artifact già pronto.
+
+## Prima associazione
+
+### Procedura guidata via USB
+
+È la procedura più semplice se il debug Android è già autorizzato:
+
+1. collega il telefono via USB o debug wireless;
+2. lascia un solo dispositivo ADB collegato e autorizza il PC sul telefono;
+3. esegui l'installer e conferma l'installazione Android;
+4. l'APK viene installato, il profilo viene copiato nella cartella privata dell'app e importato al primo avvio.
+
+Al termine la copia locale del profilo viene eliminata automaticamente se l'importazione risulta completata.
+
+### Procedura manuale
+
+1. Installa `Innesto.apk` sul telefono.
+2. Sul PC apri **Innesto → Scambio → Associa telefono**. In alternativa usa il profilo già generato dall'installer in `~/.config/innesto/profile-*.json`.
+3. Trasferisci il file JSON solo con un canale privato: USB, condivisione cifrata o altro supporto fidato.
+4. Sul telefono apri **Innesto → Associa un PC** e seleziona il file.
+5. Elimina le copie del profilo dopo l'importazione.
+
+Il profilo contiene token e certificato del proprietario: chi lo possiede può controllare il PC. Non pubblicarlo e non inviarlo su chat o cloud non fidati.
+
+Per usare il trasporto Bluetooth, il multipoint delle cuffie o il vivavoce, associa telefono e PC anche dalle normali impostazioni Bluetooth dei due sistemi. In Android il tipo di collegamento si sceglie dalla scheda del PC: **Wi-Fi o Bluetooth** oppure **Solo Bluetooth**.
+
+## Come funziona
+
+```text
+App Android
+   │
+   ├─ HTTPS TLS 1.3, porta 8743
+   └─ Bluetooth RFCOMM, stesso protocollo applicativo
+            │
+            ▼
+      server.py sul PC
+            │
+            ├─ GNOME Shell, Mutter, logind e AT-SPI
+            ├─ BlueZ e PipeWire/PulseAudio
+            └─ cartelle di scambio in ~/.local/share/innesto
+
+Companion desktop Rust/eframe
+   └─ ADB + scrcpy verso Android
+```
+
+- Il servizio usa TLS 1.3 con certificato autofirmato e SAN uguale all'IPv4 configurato.
+- Il token proprietario è casuale, salvato solo nell'utente Linux e cifrato sul telefono con Android Keystore.
+- Le richieste Bluetooth usano lo stesso certificato e le stesse autorizzazioni di quelle TCP/IP.
+- La pubblicazione mDNS in chiaro è disattivata: i PC vengono aggiunti solo importando esplicitamente un profilo.
+- La porta 8743 non va esposta su Internet né inoltrata dal router.
+
+## Uso
+
+### File, testo e continuità
+
+- **Android → PC:** **Scambio → Invia file al PC** oppure condivisione di un singolo file con Innesto. I file arrivano in `~/.local/share/innesto/Ricevuti`; i duplicati ricevono un prefisso numerico.
+- **PC → Android:** trascina i file nel client desktop oppure usa **Invia con Innesto** in Nautilus. Sul telefono scegli **Scambio → Ricevi file dal PC**.
+- Il limite è 256 MiB per file. I download interrotti possono riprendere se il file sorgente non è cambiato.
+- **Copia una cartella** invia al PC i file nuovi o modificati al primo livello della cartella scelta, su rete non a consumo. Android pianifica il controllo circa ogni 30 minuti; le eliminazioni non vengono propagate.
+- Link, testo e immagini possono passare da una parte all'altra. I link inviati al PC richiedono conferma prima dell'apertura.
+- Foto e scansioni restano nella galleria Android; il PC riceve la foto oppure un PDF in scala di grigi a pagina singola.
+
+### Desktop live e secondo schermo
+
+**Controlla il desktop** mostra un monitor GNOME esistente fino a circa 8 fps e include controlli per puntatore, clic, Invio, Backspace e testo. La sessione termina chiudendo la vista o bloccando il PC.
+
+**Secondo schermo** crea invece un monitor virtuale Mutter adattato alle proporzioni orizzontali del telefono. La vista è solo video a schermo intero: non invia input, perché tastiera e mouse restano quelli del PC. La **X** in alto a destra chiude la vista e rimuove il monitor virtuale.
+
+Queste funzioni richiedono GNOME/Wayland, Mutter, PyGObject e i plugin GStreamer PipeWire. La banda Bluetooth può rendere il video lento o scattoso; la rete locale è preferibile.
+
+### Audio e chiamate
+
+- Con cuffie associate a entrambi i dispositivi, **Audio automatico** osserva i flussi del PC e prova a spostare le cuffie quando il PC produce audio.
+- Se lo spostamento diretto non riesce, Innesto può inoltrare l'audio del PC via TLS. Il relay stereo comprime i blocchi e adatta frequenza e buffer alla latenza.
+- **Microfono cuffie nel relay** abilita il canale vocale PCM mono 16 kHz. Seleziona `InnestoMic` come ingresso nelle app del PC. Il microfono può trasmettere per tutta la sessione voce: fermalo dalla notifica quando non serve.
+- **Microfono del telefono → PC** usa il microfono integrato anche senza cuffie e termina con Ferma o all'inizio di una chiamata.
+- Per usare il PC come vivavoce serve il profilo Bluetooth HFP/HSP. Associa il telefono, scegli il PC come uscita durante la chiamata e attiva **Audio sul PC** dal client desktop.
+- Per far comparire il PC tra le uscite multimediali Android serve il ricevitore A2DP del PC. `mpris-export.conf` documenta l'integrazione AVRCP/MPRIS per GNOME.
+
+### Controllare Android dal computer
+
+Il client desktop usa un runtime scrcpy verificato tramite SHA-256, scaricato al primo utilizzo. Serve un solo dispositivo ADB autorizzato, via USB o debug wireless.
+
+Puoi aprire lo schermo del telefono, usarlo a display spento, farlo squillare, aprire notifiche, messaggi, tastierino, impostazioni Bluetooth e hotspot, scattare foto o acquisire una scansione. Il debug Android concede privilegi estesi: autorizza solo computer fidati.
+
+La condivisione appunti dura 15 minuti e può includere password o codici. Usala solo su dispositivi fidati e interrompila quando non serve.
+
+### Automazioni Android
+
+- Il widget e i riquadri rapidi possono bloccare il PC, controllare i monitor, aprire il desktop live o fermare l'audio.
+- L'inoltro delle notifiche richiede l'accesso alle notifiche Android; titoli e testi delle app selezionate possono comparire nei banner e nella cronologia GNOME.
+- La sincronizzazione Non disturbare modifica i banner di GNOME seguendo il telefono.
+- Il blocco di prossimità usa un beacon BLE casuale. Il PC si arma solo dopo aver rilevato il telefono e blocca una volta dopo circa 35 secondi senza segnale sufficiente. È una misura opportunistica: interferenze o risparmio energetico possono causare un blocco, e la prossimità non viene mai usata per sbloccare.
+- L'hotspot automatico richiede debug autorizzato via USB, NetworkManager e la casella corrispondente su PC e telefono. Il traffico può consumare dati mobili.
+
+### Videocamera e anteprima
+
+**Videocamera per il PC** invia un flusso MJPEG in primo piano. Per visualizzarlo:
+
+```bash
+python3 ~/.local/share/innesto/app/video.py --view
+```
+
+Se esiste un dispositivo v4l2loopback dedicato, sostituisci `VIDEO` con il suo percorso:
+
+```bash
+python3 ~/.local/share/innesto/app/video.py |
+  ffmpeg -f mjpeg -framerate 8 -i pipe:0 -vf format=yuv420p -f v4l2 VIDEO
+```
+
+Non è un driver di sistema e non registra su disco. Per `--view` serve `ffplay`.
+
+**Anteprima schermo** richiede `gnome-screenshot` e Pillow. Restituisce un JPEG fino a 1920 × 1200 solo a sessione sbloccata; il servizio verifica il blocco prima e dopo la cattura e risponde HTTP 423 se la sessione è bloccata.
+
+### Profili familiari limitati
+
+Il profilo proprietario non va condiviso. Per accessi ridotti:
+
+```bash
+python3 ~/.local/share/innesto/app/access.py grant cucina --role media
+python3 ~/.local/share/innesto/app/access.py list
+python3 ~/.local/share/innesto/app/access.py revoke cucina
+```
+
+- `status`: lettura dello stato;
+- `media`: stato più controlli multimediali;
+- durata: 30 giorni;
+- niente desktop, password, file, fotocamera, Bluetooth, sblocco o elenco applicazioni.
+
+Reimmettere un profilo con lo stesso nome invalida il precedente. Usa nomi distinti per persone e dispositivi diversi e utenti Android separati su telefoni condivisi.
+
+### Agente portatile sperimentale
+
+`portable.py` è un agente ridotto per Windows e Linux non GNOME. Supporta stato, blocco e monitor dove disponibili; non supporta in modo universale desktop live, audio, Bluetooth o sblocco. Richiede Python 3, psutil e cryptography. Usalo solo su rete privata e preferisci profili limitati su dispositivi condivisi.
+
+## Sicurezza
+
+- Il token proprietario equivale a una password amministrativa del PC: consente desktop live, file, input, audio e sblocco.
+- Il file `profile-*.json` contiene il token in chiaro. Trasferiscilo privatamente ed eliminalo dopo l'importazione.
+- La password per lo sblocco transita solo nel canale TLS, viene verificata con PAM e non viene registrata dal server. C'è al massimo un tentativo ogni 10 secondi.
+- Il salvataggio facoltativo della password sul telefono usa AES-GCM e richiede biometria forte per ogni operazione.
+- L'anteprima e il desktop live sono disponibili solo al proprietario e vengono rifiutati o chiusi quando la sessione è bloccata.
+- Le notifiche, gli appunti e il microfono possono contenere dati sensibili: attivali solo quando necessario.
+- Il debug Android permette controllo esteso del telefono. Revoca le autorizzazioni ADB dei computer non più usati.
+- Per revocare l'accesso proprietario: arresta il servizio, elimina `~/.config/innesto/token`, riavvia il servizio e riassocia i dispositivi legittimi.
+
+## API locale
+
+Esempio di accesso dal PC:
 
 ```bash
 innesto_api() {
   local dir="$HOME/.config/innesto"
   source "$dir/network"
   printf 'Authorization: Bearer %s\n' "$(< "$dir/token")" |
-    curl --fail-with-body --cacert "$dir/cert.pem" -H @- -X "$1" "https://$INNESTO_IP:8743/$2"
+    curl --fail-with-body --cacert "$dir/cert.pem" -H @- -X "$1" \
+      "https://$INNESTO_IP:8743/$2"
 }
+
 innesto_api GET status
-innesto_api GET computers
-innesto_api GET devices
 innesto_api GET bluetooth
 innesto_api POST screen/on
+innesto_api POST screen/off
+innesto_api POST lock
 ```
 
-Altri POST disponibili su /lock, /screen/off, /bluetooth/MAC/connect e /bluetooth/MAC/disconnect. Usa il MAC restituito da GET /bluetooth. Solo periferiche già associate. Lo schermo si riattiva con l'input. Spegnerlo non blocca la sessione. Accenderlo non sblocca il PC. Il campo screensaver indica l'attività del salvaschermo.
+Endpoint principali:
 
-Il token concede tutti i comandi. Custodiscilo come una password. Per revocarlo arresta il servizio, elimina ~/.config/innesto/token e riavvia il servizio. Per disattivare l'API usa systemctl --user disable --now innesto.service. Non inoltrare la porta dal router.
+| Endpoint | Uso |
+| --- | --- |
+| `GET /status` | stato sessione, monitor, app, audio, batteria e risorse |
+| `GET /bluetooth` | periferiche Bluetooth associate e stato connessione |
+| `POST /bluetooth/MAC/connect` / `disconnect` | collega o scollega una periferica già associata |
+| `GET/POST /drop/...` | file, testo, link, notifiche e continuità |
+| `GET /preview` | anteprima JPEG della sessione sbloccata |
+| `GET /live` | desktop live o monitor virtuale |
+| `POST /input` | input per una sessione desktop live attiva |
+| `POST /media/toggle` / `previous` / `next` | controlli MPRIS |
+| `POST /unlock` | sblocco PAM con password, solo proprietario |
+| `GET/POST /audio/...` | relay e microfono |
+| `GET/POST /proximity` | stato e configurazione del blocco di prossimità |
 
-## Stato e multimedialità
+Le risposte sono JSON salvo stream audio/video e anteprime. Gli endpoint sensibili richiedono il token proprietario; i profili familiari sono limitati come descritto sopra.
 
-`innesto_api GET status` restituisce un oggetto JSON. Richiede python3-psutil e gir1.2-atspi-2.0. Il token dà accesso anche ai metadati a PC bloccato. La schermata PC aggiorna lo stato ogni dieci secondi quando visibile.
+## Sviluppo
 
-- `locked` da logind, `screen_off` e `screen_active` da Mutter, `screensaver` da GNOME.
-- `open_apps` elenca le applicazioni con elementi di primo livello visibili ad AT-SPI. Può includere processi ausiliari o omettere applicazioni prive di accessibilità.
-- `now_playing` contiene player, stato, titolo, artisti, album e durata in secondi se pubblicati via MPRIS. `players` include anche i lettori in pausa. `audio_apps` indica flussi aperti e non silenziati, anche senza metadati.
-- `audio_output`, `bluetooth_receiver`, `relay`, `hostname`, `idle_s`, `uptime_s`, `cpu_percent`, `ram_percent`, `battery_percent`, `charging`. Valori non disponibili sono null.
-- POST /media/toggle, /media/previous e /media/next agiscono sul primo lettore in riproduzione, altrimenti sul primo disponibile.
+### Struttura
 
-Il servizio usa TLS 1.3. La pubblicazione mDNS in chiaro è disattivata. Il rilevamento dei profili si basa su computer importati esplicitamente.
+| Percorso | Contenuto |
+| --- | --- |
+| `server.py`, `access.py`, `exchange.py`, `radio.py` | servizio HTTPS, autorizzazioni, trasferimenti e trasporto Bluetooth |
+| `desktop.py`, `pcstate.py`, `soundbridge.py`, `proximity.py` | integrazione GNOME, stato, audio e prossimità |
+| `hub.py` | launcher GTK e integrazione Nautilus |
+| `client/` | companion desktop Rust/eframe e backend CLI |
+| `android/` | app Android scritta in Java senza dipendenze esterne di build |
+| `packaging/` | build dell'installer autoestraente Linux |
+| `docs/screenshots/` | immagini usate nel README |
 
-Per usare il PC tra le uscite Android scegli Audio → Uscita audio Bluetooth del PC e conferma il codice su entrambi i dispositivi. Richiede il profilo ricevitore A2DP del PC. Se già associato, selezionalo nel pannello audio Android. Per esportare i lettori AVRCP a GNOME installa mpris-export.conf in ~/.config/systemd/user/mpris-proxy.service.d/innesto.conf ed esegui systemctl --user daemon-reload e systemctl --user restart mpris-proxy.
+### Verifica
 
-## Uso quotidiano senza aprire l'app
-
-- In **Automazioni** aggiungi alla Home il widget con blocco PC, accensione o spegnimento del monitor e accesso diretto al desktop live. Tocca l'intestazione per aggiornare lo stato. Il launcher richiede conferma.
-- Nel pannello rapido Android usa **Blocca PC**, **Schermo PC** e **Audio PC**. I primi due inviano il comando direttamente al PC. Audio avvia o ferma lo switch stereo per le cuffie preferite. Se hai una sola cuffia compatibile viene selezionata automaticamente. Con più cuffie scegli prima Auto nella scheda Audio.
-- In **Audio** abilita l'avvio automatico per riprendere lo switch stereo al riavvio e alla connessione delle cuffie. Ferma sospende l'automazione fino all'avvio manuale o al riavvio del telefono. Disattiva la casella per disabilitarla stabilmente. Android può limitare i servizi in background. L'automazione non accende mai il microfono.
-- Il PC e il telefono devono essere raggiungibili sulla rete configurata. Per usare i comandi diretti basta tenere installata l'app.
-
-## Audio automatico
-
-Installa pulseaudio-utils e usa PipeWire con pipewire-pulse oppure PulseAudio. Con le cuffie associate a entrambi i dispositivi e collegate al telefono, premi **Auto** sotto Audio automatico. La notifica indica lo stato e permette di fermare il servizio. Il controllo va riattivato dopo un riavvio. I pulsanti Bluetooth manuali lo fermano.
-
-- Il telefono controlla ogni due secondi se il PC ha flussi audio attivi, non sospesi e non silenziati. Un'app che mantiene aperto un flusso silenzioso può attivare lo switch.
-- Innesto prova a spostare le cuffie sul PC e seleziona l'uscita Bluetooth. Se il tentativo fallisce, ripristina le cuffie sul telefono e inoltra l'audio del PC via TLS. La distanza non viene misurata.
-- **Relay Wi-Fi** salta il tentativo diretto e rimane attivo fino allo stop. In modalità Auto il relay si ferma dopo circa 12 secondi senza flussi attivi. Una connessione diretta riuscita rimane sul PC.
-- Per la voce seleziona **Microfono cuffie nel relay**, concedi il permesso Android e premi di nuovo Auto o Relay Wi-Fi. Seleziona **InnestoMic** come ingresso nell'app del PC. Il profilo voce usa PCM mono 16 kHz in entrambe le direzioni, quello stereo 48 kHz solo in ascolto. Il microfono può trasmettere per tutta la sessione voce anche senza app in ascolto. Ferma il servizio dalla notifica a fine utilizzo.
-- Il relay trasferisce l'audio dell'uscita predefinita, anche con desktop bloccato. Usa solo su rete fidata. Chi possiede il token HTTPS può richiedere il flusso audio del PC. Il servizio non salva registrazioni.
-
-## Desktop live e comandi rapidi
-
-Su GNOME Wayland il pulsante Desktop live apre il monitor principale a 1280 × 720, fino a 8 fps. Servono Mutter, python3-gi, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base e gstreamer1.0-plugins-good. Trascina sul video per muovere il puntatore. Usa i tasti per clic, invio e cancellazione o invia fino a 120 caratteri alla finestra attiva. Chiudendo la vista o bloccando GNOME termina la sessione. Il token del PC permette di aprire la sessione e controllare il desktop sbloccato. Non condividerlo.
-
-Dal fondo della schermata Android scegli **Aggiungi ai comandi rapidi** e conferma nel sistema. Il riquadro apre i comandi di blocco, schermo, desktop e arresto audio.
-
-## Ritorno, chiamate e microfono del telefono
-
-In Auto, dopo 12 secondi senza flussi attivi le cuffie passate al PC tornano al telefono. Se Android segnala una chiamata, Innesto dà precedenza al telefono. Al termine riprende il controllo dei flussi. Il PC può continuare a riprodurre sulle casse. Il relay stereo comprime i blocchi con zlib e passa da 48 a 24 kHz sopra 75 ms di latenza TCP, tornando a 48 kHz sotto 35 ms. Il buffer richiesto ad Android varia tra 40 e 120 ms.
-
-**Microfono del telefono → PC** usa il microfono integrato del telefono anche senza cuffie. Autorizza Android e ripremi il pulsante. Seleziona InnestoMic sul PC. Il flusso termina con Ferma o quando inizia una chiamata. Le modalità audio sono alternative.
-
-## Blocco di prossimità
-
-Attivalo dal telefono con Bluetooth e notifiche autorizzati. Se richiesto, ripremi dopo i permessi. Il PC cerca un identificativo BLE casuale e si arma solo dopo averlo rilevato con segnale almeno pari a -82 dBm. Senza segnale sufficiente per 35 secondi blocca la sessione una volta. Se non trova il telefono entro 45 secondi si disattiva. Per annullare usa Disattiva nella notifica mentre il PC è raggiungibile. Anche interferenze, risparmio energetico e arresto dell'app possono causare un blocco. La distanza è indicativa e non viene mai usata per sbloccare il PC.
-
-## Anteprima schermo
-
-Installa gnome-screenshot e python3-pil sul PC. Sul telefono scegli **Anteprima schermo** e usa **Aggiorna anteprima** per acquisire un nuovo fotogramma. GET /preview restituisce un JPEG di tutti i monitor fino a 1920 × 1200. Chi possiede il token può vedere il desktop sbloccato. Il servizio verifica il blocco prima e dopo la cattura e risponde con HTTP 423 a sessione bloccata. Un'immagine già caricata resta visibile fino all'aggiornamento o alla chiusura. Passando a un'altra app l'anteprima si chiude.
-
-## Android
-
-Con SDK 37.0, build-tools 35.0.0, JDK, zip e ANDROID_HOME esegui `bash android/build.sh SERIAL_ADB`. La build non invia più il token tramite intent. Usa il profilo privato al primo avvio. Il certificato del server GNOME dura 730 giorni.
-
-Il passaggio automatico richiede Android API 37 o superiore, Bluetooth attivo e una periferica già abbinata a entrambi i dispositivi. Autorizza una volta ogni periferica per Innesto tramite Companion Device Manager. Sul Poco F7 in debug wireless, sostituisci MAC con l'indirizzo restituito da GET /bluetooth e SERIAL con il dispositivo ADB.
-
-```sh
-adb -s SERIAL shell cmd companiondevice associate 0 it.brusegan.innesto MAC
+```bash
+python3 -m unittest
+cargo check --locked --manifest-path client/Cargo.toml
+bash android/build.sh
+bash packaging/build-release.sh
 ```
 
-Aggiorna il pannello e premi Usa sul PC o Usa sul telefono. Innesto rilascia la periferica sulla sorgente, la collega alla destinazione e controlla lo stato dei due dispositivi. In caso di errore tenta il ripristino. La verifica Android riguarda il collegamento Bluetooth, non la riproduzione audio. Dopo la configurazione ADB non serve più.
+Per compilare Android servono `ANDROID_HOME`, platform `android-37.0`, build-tools 35.0.0, JDK, zip e `apksigner`. Con un solo dispositivo collegato si può passare il seriale:
 
-Test locali con `python3 -m unittest`.
+```bash
+bash android/build.sh SERIALE_ADB
+```
+
+### Installer
+
+`packaging/build-release.sh` compila il client Rust e l'APK, raccoglie i moduli Python e produce:
+
+- `dist/Innesto-linux-x86_64-vX.Y.Z.run`
+- `dist/Innesto-linux-x86_64-vX.Y.Z.run.sha256`
+
+Il file `.run` contiene un archivio tar.gz incorporato e avvia `packaging/install.py`. L'installazione resta interamente nella home dell'utente.
+
+La chiave di firma Android viene generata in `~/.config/innesto/android.jks` alla prima build. Conservala al sicuro se pubblichi release: gli aggiornamenti APK devono mantenere la stessa firma.
+
+## Risoluzione dei problemi
+
+### Il servizio non risponde
+
+```bash
+systemctl --user status innesto.service
+journalctl --user -u innesto.service -f
+```
+
+Verifica che l'IP in `~/.config/innesto/network` sia quello attuale e che nessun altro processo usi la porta 8743.
+
+### Il telefono non raggiunge il PC dopo un cambio di rete
+
+Il certificato contiene l'IPv4 originale. Riserva l'IP nel router oppure reinstalla/riconfigura con:
+
+```bash
+./Innesto-linux-x86_64-v*.run --ip NUOVO_IP --regenerate-cert
+```
+
+Poi importa di nuovo il profilo sul telefono. Se il token è invariato, l'app aggiorna il certificato del profilo esistente; se il token è diverso, il profilo non viene sovrascritto per sicurezza.
+
+### Bluetooth non disponibile
+
+Controlla che il telefono sia associato al PC nelle impostazioni Bluetooth di entrambi i sistemi, che BlueZ sia attivo e che il profilo importato includa gli indirizzi degli adattatori. I profili creati prima dell'introduzione del trasporto Bluetooth vanno aggiornati aprendo una volta il PC sulla rete locale oppure reimportando il profilo.
+
+### Il client desktop non trova il telefono
+
+Serve esattamente un dispositivo `adb devices` nello stato `device`. Scollega emulatori o altri telefoni, autorizza il debug e riprova. Per il primo controllo via USB il telefono mostra una richiesta di autorizzazione.
+
+### Desktop live o secondo schermo assenti
+
+Sono supportati solo GNOME/Wayland con Mutter e sessione sbloccata. Verifica `gstreamer1.0-pipewire`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good` e che il servizio sia avviato dentro la sessione grafica.
+
+---
+
+Progetto personale in sviluppo attivo. Le integrazioni GNOME, Android e Bluetooth dipendono dal comportamento delle singole distribuzioni, versioni Android e firmware delle periferiche.

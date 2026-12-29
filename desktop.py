@@ -1,6 +1,7 @@
 """Ephemeral GNOME remote desktop session, available only during live view."""
 import contextlib
 import queue
+import re
 import secrets
 import struct
 import threading
@@ -46,6 +47,19 @@ def control(key, event, locked):
         return True
 
 
+def requested_virtual_size(handler):
+    value = handler.headers.get('X-Virtual-Size','')
+    match = re.fullmatch(r'(\d{3,4})x(\d{3,4})', value or '')
+    if not match:
+        return 1280,720
+    width,height = map(int,match.groups())
+    ratio = width/height
+    if (width%2 or height%2 or not 640<=width<=1920 or not 480<=height<=1080
+            or not 1.1<=ratio<=3.0):
+        return 1280,720
+    return width,height
+
+
 def live(handler, locked, connector=''):
     global current
     if locked():
@@ -61,17 +75,23 @@ def live(handler, locked, connector=''):
                               (RD+'.Session','SessionId'),dest=RD)
         opts = {'remote-desktop-session-id':GLib.Variant('s',ident)}
         sc, = innesto.call('/org/gnome/Mutter/ScreenCast',SC,'CreateSession','(a{sv})',(opts,),dest=SC)
-        stream, = session(SC,sc,'RecordMonitor','(sa{sv})',
-                          (connector,{'cursor-mode':GLib.Variant('u',1)}))
+        virtual = connector == '@virtual'
+        params = {'cursor-mode':GLib.Variant('u',1)}
+        if virtual:
+            stream, = session(SC,sc,'RecordVirtual','(a{sv})',(params,))
+        else:
+            stream, = session(SC,sc,'RecordMonitor','(sa{sv})',(connector,params))
         nodes = queue.Queue()
         sub = innesto.BUS.signal_subscribe(SC,SC+'.Stream','PipeWireStreamAdded',stream,None,
             Gio.DBusSignalFlags.NONE,lambda *a: nodes.put(a[5].unpack()[0]))
         cleanup.callback(innesto.BUS.signal_unsubscribe,sub)
         session(RD,rd,'Start')
         node = nodes.get(timeout=5)
-        pipe = Gst.parse_launch(f'pipewiresrc path={node} do-timestamp=true ! '
+        width,height = requested_virtual_size(handler) if virtual else (1280,720)
+        caps = f'video/x-raw,width={width},height={height},framerate=0/1 ! ' if virtual else ''
+        pipe = Gst.parse_launch(f'pipewiresrc path={node} do-timestamp=true ! {caps}'
             'queue max-size-buffers=1 leaky=downstream ! videorate ! video/x-raw,framerate=8/1 ! '
-            'videoconvert ! videoscale ! video/x-raw,format=I420,width=1280,height=720 ! '
+            f'videoconvert ! videoscale ! video/x-raw,format=I420,width={width},height={height} ! '
             'jpegenc quality=70 ! appsink name=frames drop=true max-buffers=1 sync=false')
         cleanup.callback(pipe.set_state,Gst.State.NULL)
         pipe.set_state(Gst.State.PLAYING)
